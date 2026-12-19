@@ -110,8 +110,8 @@ def t_bare_and_empty(e):
     t = Target("--image", e.image("empty", 16), "--target", "iqn.2026-12.test:bare")
     try:
         e.run("UNMOUNT=0")
-        out = e.run("MOUNT=0", rc=5)
-        expect("no partitions yet" in out and "AmiPart" in out, "empty disk hint", out)
+        out = e.run("MOUNT=0")
+        expect(out.strip() == "Unit 0: no partitions yet", "blank disk: short note, no error", out)
     finally:
         t.stop()
 

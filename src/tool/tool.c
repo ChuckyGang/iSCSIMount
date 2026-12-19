@@ -449,7 +449,7 @@ int tool_mount(u32 unit, char *msg, u32 msgsz)
 			}
 		}
 		if (!ri->nparts)
-			isc_snprintf(msg, msgsz, "Unit %u has an RDB without partitions: add some with AmiPart or HDToolBox (iscsi.device, unit %u)", unit, unit);
+			isc_snprintf(msg, msgsz, "Unit %u: no partitions yet", unit);
 	} else if (!failed && fs_dostype(ri->boot_dostype)) {
 		/* A filesystem on the bare disk, no RDB: mount it whole. */
 		rdb_part *p = &ri->parts[0];
@@ -481,14 +481,16 @@ int tool_mount(u32 unit, char *msg, u32 msgsz)
 			mounted = 1;
 		}
 	} else if (!failed) {
-		isc_snprintf(msg, msgsz, "Unit %u has no partitions yet: partition it with AmiPart or HDToolBox (iscsi.device, unit %u), then mount again", unit, unit);
+		isc_snprintf(msg, msgsz, "Unit %u: no partitions yet", unit);
 	}
 
 	plat_unit_close(h);
 	for (i = 0; i < ri->nfs; i++) if (ri->fs[i].code) plat_free(ri->fs[i].code);
 	plat_free(ri);
 	plat_free(buf);
-	return (mounted && !failed) ? 0 : (mounted ? 1 : -1);
+	/* A blank disk is no error: there is just nothing to mount yet. */
+	if (!mounted && !failed) return 0;
+	return failed ? (mounted ? 1 : -1) : 0;
 }
 
 int tool_unmount(u32 unit, char *msg, u32 msgsz)

@@ -107,9 +107,7 @@ MSG_MOUNTING
 Mounting unit %u...
 ;
 MSG_STARTUP_HINT
-This unit is now mounted by "iSCSIMount MOUNTALL".\n\
-Put that line in S:User-Startup after the line\n\
-that starts your TCP/IP stack.
+Mounted at startup by "iSCSIMount MOUNTALL" in S:User-Startup.
 ;
 ; %u = unit number
 MSG_ASK_REMOVE

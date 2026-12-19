@@ -175,12 +175,11 @@ static void progress_cb(void *ud, const char *msg)
 	set_status((struct Gui *)ud, msg);
 }
 
-/* Long messages go to a requester as well as the status line. */
+/* Status line; errors also get a requester. */
 static void report(struct Gui *g, const char *msg, int bad)
 {
 	set_status(g, msg);
-	if (bad || isc_strlen(msg) * g->cw > (ULONG)(g->win_w - g->bor_l - g->bor_r - 12))
-		tell(g->win, msg);
+	if (bad) tell(g->win, msg);
 }
 
 /* ------------------------------------------------------------- lists */
@@ -350,7 +349,7 @@ static void use_and_mount(struct Gui *g)
 	busy(g, FALSE);
 	fill_units(g);
 	select_unit(g, unit);
-	report(g, msg, r < 0);
+	report(g, msg, r != 0);
 }
 
 static tool_unit *cur_unit(struct Gui *g)
@@ -378,7 +377,7 @@ static void mount_sel(struct Gui *g, BOOL mount)
 	busy(g, FALSE);
 	fill_units(g);
 	select_unit(g, unit);
-	report(g, msg, r < 0);
+	report(g, msg, r != 0);
 }
 
 static void toggle_startup(struct Gui *g)
@@ -393,7 +392,7 @@ static void toggle_startup(struct Gui *g)
 	if (tool_set_automount(unit, on, err, sizeof(err))) { report(g, err, 1); return; }
 	fill_units(g);
 	select_unit(g, unit);
-	if (on) tell(g->win, GS(MSG_STARTUP_HINT));
+	set_status(g, on ? GS(MSG_STARTUP_HINT) : "");
 }
 
 static void remove_sel(struct Gui *g)
@@ -432,6 +431,15 @@ static void handle(struct Gui *g, ULONG cls, UWORD code, struct Gadget *gad)
 {
 	if (cls == IDCMP_CLOSEWINDOW) { g->quit = TRUE; return; }
 	if (cls == IDCMP_REFRESHWINDOW) { GT_BeginRefresh(g->win); draw_status(g); GT_EndRefresh(g->win, TRUE); return; }
+	if (cls == IDCMP_ACTIVEWINDOW) {
+		/* Back from another program (AmiPart, HDToolBox, a Shell): it may
+		 * have mounted or unmounted volumes on our units meanwhile. */
+		LONG keep = g->unitsel;
+		u32 unit = keep >= 0 && keep < g->nunits ? g->units[keep].unit : 0xFFFFFFFFu;
+		fill_units(g);
+		if (unit != 0xFFFFFFFFu) select_unit(g, unit);
+		return;
+	}
 	if (cls != IDCMP_GADGETUP) return;
 	switch (gad->GadgetID) {
 	case GID_PORTAL:  if (code != 9) find(g); break;   /* Return, not Tab */
@@ -466,7 +474,7 @@ static struct Window *open_win(struct Gui *g, const char *title, UWORD w, UWORD 
 	wt[i].ti_Tag = WA_PubScreen; wt[i++].ti_Data = (IPTR)g->scr;
 	wt[i].ti_Tag = WA_IDCMP;     wt[i++].ti_Data = IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_REFRESHWINDOW |
 	                                               IDCMP_GADGETDOWN | IDCMP_MOUSEMOVE | IDCMP_MOUSEBUTTONS |
-	                                               IDCMP_INTUITICKS;
+	                                               IDCMP_INTUITICKS | IDCMP_ACTIVEWINDOW;
 	wt[i].ti_Tag = WA_Flags;     wt[i++].ti_Data = WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_CLOSEGADGET |
 	                                               WFLG_ACTIVATE | WFLG_SMART_REFRESH;
 	wt[i].ti_Tag = TAG_DONE;     wt[i].ti_Data = 0;
