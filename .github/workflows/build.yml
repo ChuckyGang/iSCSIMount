@@ -1,0 +1,126 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python tools (icon)
+        run: pip install pillow -q
+
+      # Bartman's m68k-amiga-elf-gcc + elf2hunk, fetched from the VS Code
+      # extension's .vsix.
+      - name: Cache Bartman toolchain
+        id: bartman-cache
+        uses: actions/cache@v4
+        with:
+          path: bartman
+          key: bartman-amiga-debug-1.8.2
+
+      - name: Fetch Bartman toolchain
+        if: steps.bartman-cache.outputs.cache-hit != 'true'
+        env:
+          BARTMAN_VERSION: 1.8.2
+        run: |
+          curl -fsSL -o bartman.vsix \
+            "https://bartmanabyss.gallery.vsassets.io/_apis/public/gallery/publisher/bartmanabyss/extension/amiga-debug/${BARTMAN_VERSION}/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage"
+          unzip -q bartman.vsix -d bartman
+          rm bartman.vsix
+
+      # iSCSIMount carries iscsi.device inside; the device is uploaded on
+      # its own as well for people who want it in DEVS:.
+      - name: Build iSCSIMount + iscsi.device
+        run: |
+          BARTMAN="$PWD/bartman/extension/bin/linux"
+          chmod +x "$BARTMAN/elf2hunk"
+          find "$BARTMAN/opt/bin" "$BARTMAN/opt/libexec" "$BARTMAN/opt/m68k-amiga-elf/bin" \
+               -type f -exec chmod +x {} +
+          make BARTMAN="$BARTMAN"
+
+      - name: Upload Amiga binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: iSCSIMount
+          path: |
+            out/iSCSIMount
+            out/iSCSIMount.info
+            out/iscsi.device
+          if-no-files-found: error
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Linux tools and window
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libsdl2-dev
+          make linux
+          make -C host gui
+
+      # Protocol scenarios (drops, pings, CHAP, R2T, redirects, ...) and
+      # iSCSIMount (discover, mount, CHAP/ACL, window) against test/target.py,
+      # which counts every protocol violation.
+      - name: Tests
+        run: make test
+
+      - name: Upload Linux binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: iscsimount-linux-x86_64
+          path: |
+            host/iscsimount
+            host/iscsimount-gui
+            host/iscsi-cli
+          if-no-files-found: error
+
+  release:
+    needs: [build, build-linux]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download Amiga binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: iSCSIMount
+          path: out
+      - name: Set release date
+        id: date
+        run: echo "DATE=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      - name: Create LHA archive
+        run: |
+          ARCHIVE="iSCSIMount-${{ steps.date.outputs.DATE }}-PROTO.lha"
+          python3 support/make_lha.py "$ARCHIVE" \
+            "iSCSIMount/iSCSIMount:out/iSCSIMount" \
+            "iSCSIMount/iSCSIMount.info:out/iSCSIMount.info" \
+            "iSCSIMount/Devs/iscsi.device:out/iscsi.device" \
+            "iSCSIMount/README.md:README.md" \
+            "iSCSIMount/LICENSE:LICENSE" \
+            "iSCSIMount/Catalogs/iSCSIMount.cd:catalogs/iSCSIMount.cd" \
+            "iSCSIMount/support/gencat.py:support/gencat.py"
+          ls -lh "$ARCHIVE"
+      - name: Replace rolling PROTO release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete proto --yes 2>/dev/null || true
+          git push --delete origin proto 2>/dev/null || true
+          gh release create proto \
+            --title "iSCSIMount ${{ steps.date.outputs.DATE }} PROTO" \
+            --notes "Automated prototype build from commit \`${{ github.sha }}\`. iSCSIMount has iscsi.device built in; Devs/iscsi.device is only for other programs that want it from DEVS:. Untested on real hardware." \
+            --prerelease \
+            "iSCSIMount-${{ steps.date.outputs.DATE }}-PROTO.lha"

@@ -1,0 +1,15 @@
+obj/
+out/
+# Workbench system tree for the Bartman debugger: OS files, never in git
+baseline/
+host/iscsi-cli
+host/iscsimount
+host/iscsimount-gui
+host/gobj/
+__pycache__/
+iSCSI.config
+iscsi-mounts.txt
+# emulator droppings when the repo dir is mounted as a drive
+Disk.info
+Disk.info.uaem
+src/tool/iscsimount_strings.h

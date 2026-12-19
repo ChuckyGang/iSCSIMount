@@ -1,0 +1,164 @@
+## iSCSIMount.cd - catalog description (single source of truth for the
+## translatable strings).  CatComp/FlexCat-compatible.
+##
+## Generate the C header:   python3 support/gencat.py header iSCSIMount.cd ../src/tool/iscsimount_strings.h
+## Make a translation tmpl:  python3 support/gencat.py ct iSCSIMount.cd deutsch.ct deutsch
+## Compile a .catalog:        python3 support/gencat.py catalog iSCSIMount.cd deutsch.ct iSCSIMount.catalog
+##
+## RULES FOR EDITORS:
+##   * Append new messages at the END of the file, never insert in the
+##     middle - ids are positional and must stay stable for existing catalogs.
+##   * Keep printf-style %-placeholders identical in translations (same
+##     count and order; %% is a literal percent sign).
+##   * Button strings of requesters keep their "|" separators.
+##
+#language english
+#version 1
+#name iSCSIMount
+;
+MSG_OK
+OK
+;
+MSG_YESNO
+Yes|No
+;
+;--------------------------------------------------------------------------
+; main window
+;--------------------------------------------------------------------------
+MSG_PORTAL
+NAS (IP or name)
+;
+MSG_PORT
+Port
+;
+MSG_BTN_FIND
+Find disks
+;
+MSG_CHAP_USER
+CHAP user
+;
+MSG_SECRET
+Secret
+;
+MSG_DISKS
+Disks on the NAS
+;
+MSG_AUTO
+Mount at startup
+;
+MSG_BTN_USE
+Use and mount
+;
+MSG_UNITS
+Units of iscsi.device
+;
+MSG_BTN_MOUNT
+Mount
+;
+MSG_BTN_UNMOUNT
+Unmount
+;
+MSG_BTN_STARTUP
+At startup
+;
+MSG_BTN_REMOVE
+Remove
+;
+MSG_BTN_ABOUT
+About
+;
+MSG_INITIATOR
+This Amiga's iSCSI name
+;
+MSG_BTN_SET
+Set
+;
+MSG_READONLY
+, read only
+;
+; %d = unit number
+MSG_ROW_UNIT
+  [unit %d]
+;
+MSG_ROW_STARTUP
+  [at startup]
+;
+MSG_NOT_MOUNTED
+-
+;
+MSG_WELCOME
+Type the NAS address and press Find disks. Allow this Amiga's iSCSI name on the NAS.
+;
+MSG_WELCOME_UNITS
+Select a unit to mount it, or find more disks on a NAS.
+;
+MSG_NEED_PORTAL
+Type the address of the NAS first.
+;
+MSG_BAD_PORT
+The port must be a number (normally 3260).
+;
+; %d = number of disks
+MSG_FOUND
+%d disk(s) found. Select one and press Use and mount.
+;
+; %u = unit number
+MSG_MOUNTING
+Mounting unit %u...
+;
+MSG_STARTUP_HINT
+This unit is now mounted by "iSCSIMount MOUNTALL".\n\
+Put that line in S:User-Startup after the line\n\
+that starts your TCP/IP stack.
+;
+; %u = unit number
+MSG_ASK_REMOVE
+Forget unit %u?\nThe data on the NAS is not touched.
+;
+MSG_INI_SAVED
+Saved. Allow this name on the NAS (initiator ACL).
+;
+; %s = program name and version, %s = build date, %s = config file
+MSG_ABOUT
+%s\n\
+iSCSI disks for the Amiga\n\
+Build %s\n\n\
+Units are kept in %s\n\
+and served by DEVS:iscsi.device.\n\n\
+chucky@thegang.nu
+;
+;--------------------------------------------------------------------------
+; Shell
+;--------------------------------------------------------------------------
+; %s = the bad value
+MSG_CLI_BAD_NUMBER
+Not a number: %s\n
+;
+; %d = unit number
+MSG_CLI_IS_UNIT
+ (unit %d)
+;
+; %s = iSCSI name
+MSG_CLI_INITIATOR
+This Amiga's iSCSI name: %s\n
+;
+MSG_CLI_NO_UNITS
+No units yet. Find disks with DISCOVER=<NAS address>, then ADD them.
+;
+; %s = DOS device names
+MSG_CLI_MOUNTED_AS
+, mounted as %s
+;
+MSG_CLI_ADD_NEEDS
+ADD needs HOST= and TARGET= (see DISCOVER).
+;
+; %u = unit number
+MSG_CLI_ADDED
+Unit %u. Mount it with MOUNT=%u.\n
+;
+; %u = unit number
+MSG_CLI_REMOVED
+Unit %u removed.\n
+;
+MSG_CLI_USAGE
+Usage: iSCSIMount DISCOVER=<nas> | ADD HOST=<nas> TARGET=<iqn> [LUN=n] [AUTO] | MOUNT=<unit> | UNMOUNT=<unit> | REMOVE=<unit> | MOUNTALL | LIST | INITIATOR=<iqn>

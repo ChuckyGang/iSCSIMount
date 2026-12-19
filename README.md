@@ -1,0 +1,68 @@
+# iSCSI for the Amiga
+
+Use a disk on a NAS (or any iSCSI target) as a hard disk on AmigaOS 3.x.
+Needs a 68030 or better and a running TCP/IP stack (Roadshow, AmiTCP,
+Miami, or the emulated bsdsocket.library of an emulator).
+
+## Install
+
+Copy `iSCSIMount` (and its icon) anywhere. That is all: `iscsi.device` is
+built into iSCSIMount and loaded into memory when it is needed. Nothing goes
+to DEVS: except the settings file `DEVS:iSCSI.config`. (The archive's
+`Devs/iscsi.device` is only for other programs that want to open the device
+before iSCSIMount has run, e.g. HDToolBox right after a reboot.)
+
+**Status: prototype.** Tested on Linux against the test target only, not
+yet on real Amiga hardware.
+
+## Use
+
+1. On the NAS, make an iSCSI target (LUN) for the Amiga.
+2. Start iSCSIMount, type the NAS address, press **Find disks**.
+3. If the NAS refuses: allow the name shown under *This Amiga's iSCSI name*
+   in the NAS's initiator list (ACL), or fill in CHAP user/secret.
+4. Select the disk and press **Use and mount**. A new, empty disk has to be
+   partitioned first: use AmiPart or HDToolBox on `iscsi.device`, the unit
+   number shown in the list, then **Mount**.
+
+Partitions mount with the names from their RDB. A name that is already in
+use (say a local DH0:) gets `_1`. Filesystems that the Amiga lacks (PFS3,
+SFS) are loaded from the disk's RDB, as at boot.
+
+### At startup
+
+Mark a unit **At startup** (or tick *Mount at startup* before adding it),
+then put this in `S:User-Startup` *after* the line that starts TCP/IP:
+
+    iSCSIMount MOUNTALL
+
+### Shell
+
+    iSCSIMount DISCOVER=<nas> [PORT=3260] [USER=u SECRET=s]
+    iSCSIMount ADD HOST=<nas> TARGET=<iqn> [LUN=0] [USER=u SECRET=s] [AUTO]
+    iSCSIMount MOUNT=<unit> | UNMOUNT=<unit> | REMOVE=<unit>
+    iSCSIMount MOUNTALL | LIST | INITIATOR=<iqn>
+
+## Dropped connections
+
+iscsi.device reconnects on its own: same session (ISID) and the command is
+sent again, waiting 0.5 s and doubling up to 4 s between tries. It keeps
+trying for `RECONNECT` seconds (default 120, 0 = forever) before a read or
+write fails. The NAS's pings (NOP-In) are answered while idle.
+
+## DEVS:iSCSI.config
+
+    INITIATOR=iqn.2026-12.nu.thegang:amiga-1a2b3c
+    UNIT=0 HOST=192.168.1.10 TARGET=iqn.2004-04.com.nas:amiga LUN=0 MOUNT=YES
+    UNIT=1 HOST=nas:3260 TARGET=iqn... USER=amiga SECRET="chap secret"
+
+More keys: `PORT TIMEOUT RECONNECT MAXTRANSFER DEBUG`. Hand edits are kept
+when iSCSIMount writes the file.
+
+## Build
+
+    make            # out/iSCSIMount (+ .info), out/iscsi.device  (Bartman gcc)
+    make test       # protocol tests on Linux against test/target.py
+    make -C host gui && python3 test/tool_tests.py   # iSCSIMount on Linux
+
+Contact: chucky@thegang.nu
