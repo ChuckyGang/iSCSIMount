@@ -103,7 +103,7 @@ jobs:
         run: echo "DATE=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
       - name: Create LHA archive
         run: |
-          ARCHIVE="iSCSIMount-${{ steps.date.outputs.DATE }}-PROTO.lha"
+          ARCHIVE="iSCSIMount-PROTO.lha"   # fixed name: one link always gets the newest
           python3 support/make_lha.py "$ARCHIVE" \
             "iSCSIMount/iSCSIMount:out/iSCSIMount" \
             "iSCSIMount/iSCSIMount.info:out/iSCSIMount.info" \
@@ -123,4 +123,4 @@ jobs:
             --title "iSCSIMount ${{ steps.date.outputs.DATE }} PROTO" \
             --notes "Automated prototype build from commit \`${{ github.sha }}\`. iSCSIMount has iscsi.device built in; Devs/iscsi.device is only for other programs that want it from DEVS:. Untested on real hardware." \
             --prerelease \
-            "iSCSIMount-${{ steps.date.outputs.DATE }}-PROTO.lha"
+            "iSCSIMount-PROTO.lha"

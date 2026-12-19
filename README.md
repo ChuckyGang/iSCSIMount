@@ -4,6 +4,11 @@ Use a disk on a NAS (or any iSCSI target) as a hard disk on AmigaOS 3.x.
 Needs a 68030 or better and a running TCP/IP stack (Roadshow, AmiTCP,
 Miami, or the emulated bsdsocket.library of an emulator).
 
+## Download
+
+Newest build (rebuilt on every change):
+https://github.com/ChuckyGang/iSCSIMount/releases/download/proto/iSCSIMount-PROTO.lha
+
 ## Install
 
 Copy `iSCSIMount` (and its icon) anywhere. That is all: `iscsi.device` is
