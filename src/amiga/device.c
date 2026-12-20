@@ -590,9 +590,12 @@ void DevBeginIOImpl(struct Device *dev, struct IOStdReq *io)
 		return;                       /* stays with us until TD_REMCHANGEINT */
 
 	case TD_REMCHANGEINT: {
-		struct IOStdReq *ci = (struct IOStdReq *)io->io_Data;
+		/* The caller hands back the request TD_ADDCHANGEINT queued;
+		 * io_Data is still its struct Interrupt, not a request. */
+		struct Node *n;
 		Forbid();
-		if (ci) Remove(&ci->io_Message.mn_Node);
+		for (n = u->changeints.lh_Head; n->ln_Succ; n = n->ln_Succ)
+			if (n == &io->io_Message.mn_Node) { Remove(n); break; }
 		Permit();
 		break;
 	}
