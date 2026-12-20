@@ -6,7 +6,7 @@
 #   make test         protocol + iSCSIMount tests on Linux against test/target.py
 #   make BARTMAN=/path/to/bartmanabyss.amiga-debug-x.y.z/bin/linux
 
-BARTMAN ?= /home/john/.vscode/extensions/bartmanabyss.amiga-debug-1.8.2/bin/linux
+BARTMAN ?= $(lastword $(sort $(wildcard $(HOME)/.vscode/extensions/bartmanabyss.amiga-debug-*/bin/linux)))
 
 CC       := $(BARTMAN)/opt/bin/m68k-amiga-elf-gcc
 AS       := $(BARTMAN)/opt/bin/m68k-amiga-elf-as
