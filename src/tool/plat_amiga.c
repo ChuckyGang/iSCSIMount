@@ -25,6 +25,7 @@
 #include "isc_conf.h"
 #include "net_amiga.h"
 #include "iscsi_dev.h"
+#include "locale_support.h"
 
 extern struct ExecBase *SysBase;
 extern struct DosLibrary *DOSBase;
@@ -76,10 +77,10 @@ ULONG plat_abort_sigs = SIGBREAKF_CTRL_C;
 void *plat_net_new(char *err, u32 errsz)
 {
 	isc_amiga_ctx *c = (isc_amiga_ctx *)plat_alloc(sizeof(*c));
-	if (!c) { set_err(err, errsz, "out of memory"); return NULL; }
+	if (!c) { set_err(err, errsz, GS(MSG_NOMEM)); return NULL; }
 	c->SocketBase = OpenLibrary((CONST_STRPTR)"bsdsocket.library", 3);
 	if (!c->SocketBase) {
-		set_err(err, errsz, "no TCP/IP stack is running (bsdsocket.library)");
+		set_err(err, errsz, GS(MSG_NO_TCPIP));
 		plat_free(c);
 		return NULL;
 	}
@@ -115,7 +116,7 @@ int plat_conf_load(char *buf, u32 size, u32 *len, char *err, u32 errsz)
 	n = Read(fh, buf, (LONG)size);
 	Close(fh);
 	if (n < 0) {
-		isc_snprintf(err, errsz, "cannot read %s (error %d)", ISC_CONF_NAME, (s32)IoErr());
+		isc_snprintf(err, errsz, GS(MSG_FILE_READ_ERR), ISC_CONF_NAME, (s32)IoErr());
 		return -1;
 	}
 	*len = (u32)n;
@@ -130,19 +131,19 @@ int plat_conf_save(const char *buf, u32 len, char *err, u32 errsz)
 	BPTR fh = Open((CONST_STRPTR)tmp, MODE_NEWFILE);
 	LONG n;
 	if (!fh) {
-		isc_snprintf(err, errsz, "cannot write %s (error %d)", tmp, (s32)IoErr());
+		isc_snprintf(err, errsz, GS(MSG_FILE_WRITE_ERR), tmp, (s32)IoErr());
 		return -1;
 	}
 	n = Write(fh, (APTR)buf, (LONG)len);
 	Close(fh);
 	if (n != (LONG)len) {
 		DeleteFile((CONST_STRPTR)tmp);
-		isc_snprintf(err, errsz, "cannot write %s: disk full?", tmp);
+		isc_snprintf(err, errsz, GS(MSG_FILE_FULL), tmp);
 		return -1;
 	}
 	DeleteFile((CONST_STRPTR)ISC_CONF_NAME);
 	if (!Rename((CONST_STRPTR)tmp, (CONST_STRPTR)ISC_CONF_NAME)) {
-		isc_snprintf(err, errsz, "cannot rename %s (error %d)", tmp, (s32)IoErr());
+		isc_snprintf(err, errsz, GS(MSG_FILE_RENAME_ERR), tmp, (s32)IoErr());
 		return -1;
 	}
 	return 0;
@@ -190,16 +191,16 @@ static int ensure_device(char *err, u32 errsz)
 	Permit();
 	if (n) return 0;
 	seg = loadseg_mem(iscsi_device_bin, (u32)iscsi_device_bin_size);
-	if (!seg) { set_err(err, errsz, "cannot load iscsi.device (no room in T: or RAM:?)"); return -1; }
+	if (!seg) { set_err(err, errsz, GS(MSG_DEV_LOAD)); return -1; }
 	rt = find_romtag(seg);
-	if (!rt) { UnLoadSeg(seg); set_err(err, errsz, "built-in iscsi.device is damaged"); return -1; }
+	if (!rt) { UnLoadSeg(seg); set_err(err, errsz, GS(MSG_DEV_DAMAGED)); return -1; }
 	/* InitResident runs the device's init (MakeLibrary, AddDevice); on
 	 * failure the segment is ours to unload. */
 	if (!InitResident(rt, seg)) UnLoadSeg(seg);
 	Forbid();
 	n = FindName(&SysBase->DeviceList, (CONST_STRPTR)ISCSI_DEVNAME);
 	Permit();
-	if (!n) { set_err(err, errsz, "iscsi.device did not start (out of memory?)"); return -1; }
+	if (!n) { set_err(err, errsz, GS(MSG_DEV_START)); return -1; }
 	return 0;
 }
 
@@ -212,7 +213,7 @@ static void diagnose(u32 unit, char *err, u32 errsz)
 	isc_session *s = (isc_session *)plat_alloc(sizeof(isc_session));
 	u8 *scratch = (u8 *)plat_alloc(16384);
 	void *net = NULL;
-	set_err(err, errsz, "iscsi.device could not open the unit");
+	set_err(err, errsz, GS(MSG_DEV_OPEN));
 	if (!text || !cfg || !s || !scratch) goto out;
 	if (plat_conf_load(text, 16383, &len, err, errsz)) goto out;
 	text[len] = 0;
@@ -223,7 +224,7 @@ static void diagnose(u32 unit, char *err, u32 errsz)
 	isc_init(s, cfg, &amiga_io, net, scratch, 16384, plat_random());
 	if (isc_login(s) != ISC_OK) {
 		if (!isc_strncasecmp(s->err, "login refused: this initiator", 29))
-			isc_snprintf(err, errsz, "The NAS does not allow this Amiga. Allow the initiator name %s on the NAS.",
+			isc_snprintf(err, errsz, GS(MSG_NOT_ALLOWED),
 			             cfg->initiator);
 		else
 			isc_strlcpy(err, s->err, errsz);
@@ -241,14 +242,14 @@ void *plat_unit_open(u32 unit, char *err, u32 errsz)
 {
 	aunit *h = (aunit *)plat_alloc(sizeof(*h));
 	struct IscsiStatus *st;
-	if (!h) { set_err(err, errsz, "out of memory"); return NULL; }
+	if (!h) { set_err(err, errsz, GS(MSG_NOMEM)); return NULL; }
 	if (ensure_device(err, errsz)) { plat_free(h); return NULL; }
 	h->port = CreateMsgPort();
 	h->io = h->port ? (struct IOStdReq *)CreateIORequest(h->port, sizeof(struct IOStdReq)) : NULL;
 	if (!h->io) {
 		if (h->port) DeleteMsgPort(h->port);
 		plat_free(h);
-		set_err(err, errsz, "out of memory");
+		set_err(err, errsz, GS(MSG_NOMEM));
 		return NULL;
 	}
 	if (OpenDevice((CONST_STRPTR)ISCSI_DEVNAME, unit, (struct IORequest *)h->io, 0)) {
@@ -422,14 +423,14 @@ static int ensure_fs(const rdb_info *rdb, u32 dostype, char *err, u32 errsz)
 	for (i = 0; i < rdb->nfs; i++)
 		if (rdb->fs[i].dostype == dostype && rdb->fs[i].code_size) { f = &rdb->fs[i]; break; }
 	if (!f) {
-		isc_snprintf(err, errsz, "no %s filesystem on this Amiga or on the disk", dts);
+		isc_snprintf(err, errsz, GS(MSG_NO_FS_DISK), dts);
 		return -1;
 	}
 	fsr = (struct FileSysResource *)OpenResource((CONST_STRPTR)"FileSystem.resource");
 	seg = loadseg_mem(f->code, f->code_size);
 	if (!fsr || !seg) {
 		if (seg) UnLoadSeg(seg);
-		isc_snprintf(err, errsz, "cannot load the %s filesystem from the disk", dts);
+		isc_snprintf(err, errsz, GS(MSG_FS_LOAD), dts);
 		return -1;
 	}
 	fse = (struct FileSysEntry *)AllocMem(sizeof(*fse), MEMF_PUBLIC | MEMF_CLEAR);
@@ -438,7 +439,7 @@ static int ensure_fs(const rdb_info *rdb, u32 dostype, char *err, u32 errsz)
 		if (fse) FreeMem(fse, sizeof(*fse));
 		if (name) FreeMem(name, 16);
 		UnLoadSeg(seg);
-		set_err(err, errsz, "out of memory");
+		set_err(err, errsz, GS(MSG_NOMEM));
 		return -1;
 	}
 	isc_strlcpy(name, "iSCSIMount", 16);
@@ -506,12 +507,12 @@ int plat_mount(u32 unit, const rdb_info *rdb, const rdb_part *p, char *name, u32
 	u32 i, n = p->envlen, dostype;
 
 	if (n < 17 || p->env[RDE_TABLESIZE] < RDE_DOSTYPE) {
-		set_err(err, errsz, "the partition has an incomplete DosEnvec");
+		set_err(err, errsz, GS(MSG_BAD_ENVEC));
 		return -1;
 	}
 	dostype = p->env[RDE_DOSTYPE];
 	if (!ExpansionBase) ExpansionBase = (struct ExpansionBase *)OpenLibrary((CONST_STRPTR)"expansion.library", 36);
-	if (!ExpansionBase) { set_err(err, errsz, "cannot open expansion.library V36"); return -1; }
+	if (!ExpansionBase) { set_err(err, errsz, GS(MSG_NO_EXPANSION)); return -1; }
 	if (ensure_fs(rdb, dostype, err, errsz)) return -1;
 
 	/* A taken name (a local DH0:, say) gets _1, _2, ... */
@@ -521,7 +522,7 @@ int plat_mount(u32 unit, const rdb_info *rdb, const rdb_part *p, char *name, u32
 			isc_snprintf(alt, sizeof(alt), "%s_%u", p->name[0] ? p->name : "ISC", i);
 			if (!name_in_use(alt)) break;
 		}
-		if (i == 10) { isc_snprintf(err, errsz, "no free DOS name for %s", p->name); return -1; }
+		if (i == 10) { isc_snprintf(err, errsz, GS(MSG_NO_DOS_NAME), p->name); return -1; }
 		isc_strlcpy(name, alt, namesz);
 	}
 
@@ -534,15 +535,15 @@ int plat_mount(u32 unit, const rdb_info *rdb, const rdb_part *p, char *name, u32
 	if (pkt[4 + RDE_TABLESIZE] > RDB_ENV_MAX - 1) pkt[4 + RDE_TABLESIZE] = RDB_ENV_MAX - 1;
 
 	node = MakeDosNode(pkt);
-	if (!node) { set_err(err, errsz, "MakeDosNode failed (out of memory?)"); return -1; }
+	if (!node) { set_err(err, errsz, GS(MSG_MAKEDOSNODE)); return -1; }
 	if (patch_node(node, dostype)) {
 		char dts[16];
 		rdb_dostype_text(dostype, dts, sizeof(dts));
-		isc_snprintf(err, errsz, "no %s filesystem on this Amiga", dts);
+		isc_snprintf(err, errsz, GS(MSG_NO_FS), dts);
 		return -1;      /* the node leaks: there is no FreeDosNode */
 	}
 	if (!AddDosNode((LONG)p->env[RDE_BOOTPRI], ADNF_STARTPROC, node)) {
-		set_err(err, errsz, "AddDosNode failed");
+		set_err(err, errsz, GS(MSG_ADDDOSNODE));
 		return -1;
 	}
 	return 0;
@@ -598,7 +599,7 @@ int plat_unmount(u32 unit, char *err, u32 errsz)
 		UnLockDosList(LDF_DEVICES | LDF_WRITE);
 	}
 	if (busy[0]) {
-		isc_snprintf(err, errsz, "%s in use: close its files and windows first", busy);
+		isc_snprintf(err, errsz, GS(MSG_IN_USE), busy);
 		return -1;
 	}
 	return 0;

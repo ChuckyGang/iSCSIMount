@@ -3,6 +3,7 @@
 #   make              out/iSCSIMount (+ icon), with iscsi.device built in;
 #                     out/iscsi.device on its own as well
 #                     out/iSCSIStartup (+ icon), the commodity for WBStartup
+#   make aminet       out/aminet/iSCSIMount.lha + .readme, ready to upload
 #   make linux        host/iscsi-cli + host/iscsimount (Linux builds, for the tests)
 #   make test         protocol + iSCSIMount tests on Linux against test/target.py
 #   make BARTMAN=/path/to/bartmanabyss.amiga-debug-x.y.z/bin/linux
@@ -58,12 +59,27 @@ startup_objects := obj/gcc8_c_support.o obj/gcc8_a_support.o $(startup_obj) \
              obj/amiga/net_amiga.o $(core_obj) obj/devblob.o
 STRINGS_H = src/tool/iscsimount_strings.h
 
-.PHONY: all clean linux test FORCE icon
+.PHONY: all clean linux test FORCE icon catalog catalog-template catalog-update catalog-check \
+        lha aminet
 
 all: $(device) $(program) $(program).info $(startup) $(startup).info
 
 $(STRINGS_H): catalogs/iSCSIMount.cd support/gencat.py
 	python3 support/gencat.py header catalogs/iSCSIMount.cd $(STRINGS_H)
+
+# Translations, see catalogs/README.txt:  make catalog-template LANG=deutsch
+LANG ?= deutsch
+CD = catalogs/iSCSIMount.cd
+catalog-template:
+	@python3 support/gencat.py ct $(CD) catalogs/$(LANG).ct $(LANG)
+catalog-update:
+	@python3 support/gencat.py update $(CD) catalogs/$(LANG).ct catalogs/$(LANG).ct.new
+	@mv catalogs/$(LANG).ct.new catalogs/$(LANG).ct
+catalog-check:
+	@python3 support/gencat.py check $(CD) catalogs/$(LANG).ct
+catalog:
+	@mkdir -p catalogs/$(LANG)
+	@python3 support/gencat.py catalog $(CD) catalogs/$(LANG).ct catalogs/$(LANG)/iSCSIMount.catalog
 
 obj/tool/%.o: src/tool/%.c $(STRINGS_H)
 	$(info Compiling $<)
@@ -111,6 +127,31 @@ $(startup).info: support/icon.png support/make_icon.py
 $(program).info: support/icon.png support/make_icon.py
 	$(info Icon $@)
 	@python3 support/make_icon.py $@
+
+# The archive, from what is in out/ (the release job has no compiler, so
+# this does not build). Everybody's file list: change it here only.
+LHA ?= out/iSCSIMount.lha
+lha:
+	@python3 support/gencat.py ct $(CD) obj/iSCSIMount.ct yourlanguage
+	@python3 support/make_lha.py $(LHA) \
+	    iSCSIMount/iSCSIMount:$(program) \
+	    iSCSIMount/iSCSIMount.info:$(program).info \
+	    iSCSIMount/iSCSIStartup:$(startup) \
+	    iSCSIMount/iSCSIStartup.info:$(startup).info \
+	    iSCSIMount/Devs/iscsi.device:$(device) \
+	    iSCSIMount/README.md:README.md \
+	    iSCSIMount/LICENSE:LICENSE \
+	    iSCSIMount/Catalogs/iSCSIMount.cd:$(CD) \
+	    iSCSIMount/Catalogs/iSCSIMount.ct:obj/iSCSIMount.ct \
+	    iSCSIMount/Catalogs/README.txt:catalogs/README.txt \
+	    iSCSIMount/support/gencat.py:support/gencat.py
+
+# Both files for aminet.net/upload. The version comes from version.h.
+aminet: all
+	@mkdir -p out/aminet
+	@$(MAKE) --no-print-directory lha LHA=out/aminet/iSCSIMount.lha
+	@v=$$(sed -n 's/.*define ISCSIMOUNT_VERNUM *"\(.*\)".*/\1/p' src/tool/version.h); \
+	  test -n "$$v" && sed "s/@VERSION@/$$v/" support/aminet/iSCSIMount.readme >out/aminet/iSCSIMount.readme
 
 linux:
 	$(MAKE) -C host

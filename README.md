@@ -17,8 +17,11 @@ to DEVS: except the settings file `DEVS:iSCSI.config`. (The archive's
 `Devs/iscsi.device` is only for other programs that want to open the device
 before iSCSIMount has run, e.g. HDToolBox right after a reboot.)
 
-**Status: prototype.** Tested on Linux against the test target only, not
-yet on real Amiga hardware.
+To mount disks at every startup, also copy `iSCSIStartup` (and its icon)
+to the `WBStartup` drawer, see *At startup* below.
+
+**Status: early version.** Tested on real Amiga hardware, and on Linux
+against the test target. Keep a backup of what you put on the disk.
 
 ## Use
 
@@ -82,9 +85,16 @@ write fails. The NAS's pings (NOP-In) are answered while idle.
 More keys: `PORT TIMEOUT RECONNECT MAXTRANSFER DEBUG`. Hand edits are kept
 when iSCSIMount writes the file.
 
+## Translations
+
+Both programs use `iSCSIMount.catalog` through locale.library. To translate
+them, start from `Catalogs/iSCSIMount.ct` in the archive and follow
+`Catalogs/README.txt`. Protocol errors from the NAS connection stay English.
+
 ## Build
 
     make            # out/iSCSIMount, out/iSCSIStartup (+ .info), out/iscsi.device  (Bartman gcc)
+    make aminet     # out/aminet/iSCSIMount.lha and .readme, ready to upload
     make test       # protocol tests on Linux against test/target.py
     make -C host gui && python3 test/tool_tests.py   # iSCSIMount on Linux
 

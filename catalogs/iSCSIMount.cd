@@ -122,7 +122,8 @@ MSG_ABOUT
 iSCSI disks for the Amiga\n\
 Build %s\n\n\
 Units are kept in %s\n\
-and served by DEVS:iscsi.device.\n\n\
+iscsi.device is built in.\n\n\
+https://github.com/ChuckyGang/iSCSIMount\n\
 chucky@thegang.nu
 ;
 ;--------------------------------------------------------------------------
@@ -246,4 +247,218 @@ Close
 ;
 MSG_STARTUP_OFF
 Will not be mounted at startup any more.
+;
+;--------------------------------------------------------------------------
+; Messages (status line, requesters, Shell)
+;--------------------------------------------------------------------------
+MSG_NOMEM
+out of memory
+;
+MSG_CONF_TOO_BIG
+config file too big
+;
+MSG_BAD_INITIATOR
+an iSCSI name starts with iqn. or eui.
+;
+; %s = NAS address
+MSG_SCAN_ASKING
+Asking %s for its targets...
+;
+; %s = target name
+MSG_SCAN_OPENING
+Opening %s...
+;
+; %s = this Amiga's iSCSI name
+MSG_NOT_ALLOWED
+The NAS does not allow this Amiga. Allow the initiator name %s on the NAS.
+;
+MSG_NO_TARGETS
+the portal answered but offers no targets to this initiator
+;
+; %u = SCSI device type
+MSG_NOT_A_DISK
+not a disk (device type %u)
+;
+; %u = unit number, %s = volumes
+MSG_REMOVE_MOUNTED
+unit %u is mounted (%s): unmount it first
+;
+; %u = unit number, %s = volumes
+MSG_ALREADY_MOUNTED
+Unit %u is already mounted as %s
+;
+; %u = unit number, %s = reason
+MSG_CANNOT_OPEN
+Cannot open unit %u: %s
+;
+; %u = unit number
+MSG_CANNOT_READ
+Unit %u: cannot read the disk
+;
+; %s = volumes
+MSG_MOUNTED
+Mounted %s
+;
+; %u = unit number
+MSG_NO_PARTITIONS
+Unit %u: no partitions yet
+;
+; %u = unit number, %s = filesystem, %s = reason
+MSG_NO_RDB_ERROR
+Unit %u (%s, no RDB): %s
+;
+; %s = volume, %s = filesystem
+MSG_MOUNTED_WHOLE
+Mounted %s: (whole disk, %s)
+;
+; %u = unit number
+MSG_UNIT_NOT_MOUNTED
+Unit %u is not mounted
+;
+; %s = volumes
+MSG_UNMOUNTED
+Unmounted %s
+;
+MSG_NO_TCPIP
+no TCP/IP stack is running (bsdsocket.library)
+;
+; %s = file, %d = DOS error
+MSG_FILE_READ_ERR
+cannot read %s (error %d)
+;
+; %s = file, %d = DOS error
+MSG_FILE_WRITE_ERR
+cannot write %s (error %d)
+;
+; %s = file
+MSG_FILE_FULL
+cannot write %s: disk full?
+;
+; %s = file, %d = DOS error
+MSG_FILE_RENAME_ERR
+cannot rename %s (error %d)
+;
+MSG_DEV_LOAD
+cannot load iscsi.device (no room in T: or RAM:?)
+;
+MSG_DEV_DAMAGED
+built-in iscsi.device is damaged
+;
+MSG_DEV_START
+iscsi.device did not start (out of memory?)
+;
+MSG_DEV_OPEN
+iscsi.device could not open the unit
+;
+; %s = filesystem
+MSG_NO_FS_DISK
+no %s filesystem on this Amiga or on the disk
+;
+; %s = filesystem
+MSG_FS_LOAD
+cannot load the %s filesystem from the disk
+;
+; %s = filesystem
+MSG_NO_FS
+no %s filesystem on this Amiga
+;
+MSG_BAD_ENVEC
+the partition has an incomplete DosEnvec
+;
+MSG_NO_EXPANSION
+cannot open expansion.library V36
+;
+; %s = partition name
+MSG_NO_DOS_NAME
+no free DOS name for %s
+;
+MSG_MAKEDOSNODE
+MakeDosNode failed (out of memory?)
+;
+MSG_ADDDOSNODE
+AddDosNode failed
+;
+; %s = volumes
+MSG_IN_USE
+%s in use: close its files and windows first
+;
+;--------------------------------------------------------------------------
+; Info window: the values (about 60 characters fit)
+;--------------------------------------------------------------------------
+; hours, minutes
+MSG_AGO_HOURS
+%u h %u min
+;
+MSG_AGO_MINUTES
+%u min
+;
+MSG_AGO_SECONDS
+%u s
+;
+; %s = address
+MSG_INFO_NAS
+%s, port %u
+;
+MSG_INFO_NOT_MOUNTED
+not mounted
+;
+; follows one of the three texts below
+MSG_INFO_NAS_UP
+; the NAS answers
+;
+MSG_INFO_NAS_DOWN
+; the NAS does not answer!
+;
+; %s = nothing, or one of the two texts above
+MSG_INFO_OFF
+Not in use, no connection%s
+;
+; %s = the same
+MSG_INFO_LOST
+Connection lost, comes back when used%s
+;
+; vendor, model, revision, size, block size, %s = nothing or the "read only" text
+MSG_INFO_DISK
+%s %s %s, %s, %u byte blocks%s
+;
+MSG_INFO_CONNECTED_OLD
+Connected, %u reconnects
+;
+MSG_INFO_OLD_DEVICE
+reboot to get the numbers (older iscsi.device in memory)
+;
+; %s = how long, %u = reconnects, %s = how long ago
+MSG_INFO_CONNECTED
+Connected %s, %u reconnects, NAS heard %s ago
+;
+; %u = number of errors, %s = message
+MSG_INFO_ERRORS
+%u, last message: %s
+;
+; %s = amount
+MSG_INFO_IO
+%s in %u requests
+;
+; %s = amount, %u = requests, %s = speed
+MSG_INFO_IO_SPEED
+%s in %u requests, %s while busy
+;
+; %s = speeds
+MSG_INFO_NOW
+reading %s, writing %s
+;
+; %s = times
+MSG_INFO_RESPONSE
+%s per request on average, slowest %s
+;
+MSG_SPEED_SMALL
+The disk is too small for a speed test
+;
+; %s = speed, %s = time
+MSG_SPEED_RESULT
+Reads %s in a row; single blocks take %s each
+;
+; %u = unit number
+MSG_SPEED_ERROR
+Unit %u: read error during the speed test
 ;

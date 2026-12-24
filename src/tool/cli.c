@@ -96,7 +96,7 @@ static int do_discover(SIPTR *a)
 		if (l[i].ok) {
 			tool_size_text(l[i].blocks, l[i].block_size, size, sizeof(size));
 			out("%s LUN %u: %s %s, %s%s", l[i].target, l[i].lun, l[i].vendor, l[i].product, size,
-			    l[i].write_protected ? ", read only" : "");
+			    l[i].write_protected ? GS(MSG_READONLY) : "");
 		} else {
 			out("%s LUN %u: %s", l[i].target, l[i].lun, l[i].note);
 		}

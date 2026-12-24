@@ -1,0 +1,74 @@
+Short:        Use a disk on a NAS as Amiga hard disk
+Author:       John Hertell (direction), Claude Code (programming)
+Uploader:     chucky@thegang.nu (John Hertell)
+Type:         comm/tcp
+Version:      @VERSION@
+Architecture: m68k-amigaos >= 3.0.0
+Distribution: Aminet
+
+iSCSIMount connects the Amiga to a disk on a NAS, or on any other iSCSI
+target, and uses it as a normal hard disk: partition it, format it, put
+files on it.  The driver, iscsi.device, is built in.
+
+It is tested on real Amiga hardware, but it is an early version: keep a
+backup of everything you put on it.
+
+
+HOW IT WAS MADE
+
+ The code was written by an AI, Claude Code from Anthropic.  The idea,
+ the decisions and the testing on real Amigas are John Hertell's.  The
+ source is open, see the address below.
+
+
+WHAT IT DOES
+
+  - Finds the disks a NAS offers, with or without CHAP login.
+  - Mounts all partitions in the disk's RDB.  Filesystems the Amiga does
+    not have (PFS3, SFS) are loaded from the RDB.
+  - Shows which disks are online, offline or lost, with connection time,
+    amount read and written, speed, response time and errors.
+  - Reconnects by itself when the connection drops.
+  - iSCSIStartup, a commodity for the WBStartup drawer, waits quietly
+    until the NAS answers and then mounts the disks you have marked.
+  - Everything can also be done from the Shell.
+  - Localised through locale.library (translation template included).
+
+
+REQUIREMENTS
+
+ AmigaOS 3.x, a 68030 or better, and a running TCP/IP stack with
+ bsdsocket.library (Roadshow, AmiTCP, Miami ...).
+
+
+INSTALLATION
+
+ There are two programs in the archive:
+
+  iSCSIMount    Copy it with its icon to any drawer.  Start it to find
+                and mount disks.
+
+  iSCSIStartup  Put it with its icon in the WBStartup drawer of your
+                system disk.  At every startup it mounts the units you
+                have ticked "At startup" in iSCSIMount.
+
+ Settings are kept in DEVS:iSCSI.config.  README.md explains the rest.
+
+ A new, empty disk must be partitioned first, for example with AmiPart
+ (on Aminet) or HDToolBox, on iscsi.device.
+
+
+WARNING
+
+ Never let two computers use the same iSCSI disk at the same time: it
+ destroys the filesystem.
+
+
+SOURCE AND BUG REPORTS
+
+ https://github.com/ChuckyGang/iSCSIMount
+
+
+LICENCE
+
+ See the file LICENSE in the archive.

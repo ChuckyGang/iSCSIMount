@@ -1,9 +1,13 @@
 /* iSCSIMount logic: scan a portal, keep the config file, mount units.
  * Portable; the platform specifics live behind plat.h. */
+#ifdef ISCSI_HOST
+#include "amiga_compat.h"
+#endif
 #include "tool.h"
 #include "isc_conf.h"
 #include "plat.h"
 #include "rdb.h"
+#include "locale_support.h"
 
 #define CONF_MAX 16384
 #define DEFAULT_INITIATOR_PREFIX "iqn.2026-12.nu.thegang:amiga-"
@@ -32,7 +36,7 @@ void tool_size_text(u64 blocks, u32 bs, char *out, u32 size)
 static char *conf_read(u32 *len, char *err, u32 errsz)
 {
 	char *buf = (char *)plat_alloc(CONF_MAX);
-	if (!buf) { isc_strlcpy(err, "out of memory", errsz); return NULL; }
+	if (!buf) { isc_strlcpy(err, GS(MSG_NOMEM), errsz); return NULL; }
 	if (plat_conf_load(buf, CONF_MAX - 1, len, err, errsz)) { plat_free(buf); return NULL; }
 	buf[*len] = 0;
 	return buf;
@@ -47,14 +51,14 @@ static int conf_write_unit(u32 unit, const isc_config *cfg, const char *initiato
 	char ini[ISC_NAME_MAX];
 	if (!in) return -1;
 	out = (char *)plat_alloc(CONF_MAX);
-	if (!out) { plat_free(in); isc_strlcpy(err, "out of memory", errsz); return -1; }
+	if (!out) { plat_free(in); isc_strlcpy(err, GS(MSG_NOMEM), errsz); return -1; }
 	/* Make sure a generated initiator name gets written down once. */
 	if (!initiator) {
 		tool_initiator(ini, sizeof(ini));
 		initiator = ini;
 	}
 	n = isc_conf_update(in, len, unit, cfg, initiator, out, CONF_MAX);
-	if (n < 0) isc_strlcpy(err, "config file too big", errsz);
+	if (n < 0) isc_strlcpy(err, GS(MSG_CONF_TOO_BIG), errsz);
 	else rc = plat_conf_save(out, (u32)n, err, errsz);
 	plat_free(in);
 	plat_free(out);
@@ -96,7 +100,7 @@ int tool_set_initiator(const char *name, char *err, u32 errsz)
 	char *in, *out;
 	int n, rc = -1;
 	if (isc_strncasecmp(name, "iqn.", 4) && isc_strncasecmp(name, "eui.", 4)) {
-		isc_strlcpy(err, "an iSCSI name starts with iqn. or eui.", errsz);
+		isc_strlcpy(err, GS(MSG_BAD_INITIATOR), errsz);
 		return -1;
 	}
 	in = conf_read(&len, err, errsz);
@@ -104,7 +108,7 @@ int tool_set_initiator(const char *name, char *err, u32 errsz)
 	out = (char *)plat_alloc(CONF_MAX);
 	if (out) {
 		n = isc_conf_update(in, len, 0xFFFFFFFFu, NULL, name, out, CONF_MAX);
-		if (n < 0) isc_strlcpy(err, "config file too big", errsz);
+		if (n < 0) isc_strlcpy(err, GS(MSG_CONF_TOO_BIG), errsz);
 		else rc = plat_conf_save(out, (u32)n, err, errsz);
 		plat_free(out);
 	}
@@ -167,7 +171,7 @@ int tool_scan(const char *host, u32 port, const char *user, const char *secret,
 	sc = (scan_ctx *)plat_alloc(sizeof(*sc));
 	scratch = (u8 *)plat_alloc(16384);
 	if (!cfg || !s || !sc || !scratch) {
-		isc_strlcpy(err, "out of memory", errsz);
+		isc_strlcpy(err, GS(MSG_NOMEM), errsz);
 		rc = -1;
 		goto out;
 	}
@@ -180,7 +184,7 @@ int tool_scan(const char *host, u32 port, const char *user, const char *secret,
 	cfg->cmd_timeout = 10;
 	cfg->reconnect = 1;          /* scanning: don't sit in reconnect loops */
 
-	if (cb) { isc_snprintf(msg, sizeof(msg), "Asking %s for its targets...", host); cb(ud, msg); }
+	if (cb) { isc_snprintf(msg, sizeof(msg), GS(MSG_SCAN_ASKING), host); cb(ud, msg); }
 	isc_init(s, cfg, plat_io(), net, scratch, 16384, plat_random());
 	inited = 1;
 	rc = isc_discover(s, scan_cb, sc);
@@ -188,13 +192,13 @@ int tool_scan(const char *host, u32 port, const char *user, const char *secret,
 		isc_snprintf(err, errsz, "%s", s->err[0] ? s->err : isc_strerror(rc));
 		/* The NAS must know this Amiga's name: say which one it is. */
 		if (rc == ISC_ERR_AUTH && isc_strncasecmp(err, "login refused: this initiator", 29) == 0)
-			isc_snprintf(err, errsz, "The NAS does not allow this Amiga. Allow the initiator name %s on the NAS.",
+			isc_snprintf(err, errsz, GS(MSG_NOT_ALLOWED),
 			             cfg->initiator);
 		rc = -1;
 		goto out;
 	}
 	if (sc->n == 0) {
-		isc_strlcpy(err, "the portal answered but offers no targets to this initiator", errsz);
+		isc_strlcpy(err, GS(MSG_NO_TARGETS), errsz);
 		rc = -1;
 		goto out;
 	}
@@ -206,7 +210,7 @@ int tool_scan(const char *host, u32 port, const char *user, const char *secret,
 		isc_disk d;
 
 		if (abort_flag && *abort_flag) break;
-		if (cb) { isc_snprintf(msg, sizeof(msg), "Opening %s...", sc->names[t]); cb(ud, msg); }
+		if (cb) { isc_snprintf(msg, sizeof(msg), GS(MSG_SCAN_OPENING), sc->names[t]); cb(ud, msg); }
 		isc_strlcpy(cfg->target, sc->names[t], sizeof(cfg->target));
 		cfg->lun = 0;
 		rc = isc_login(s);
@@ -255,7 +259,7 @@ int tool_scan(const char *host, u32 port, const char *user, const char *secret,
 				l->blocks = d.blocks;
 				l->write_protected = d.write_protected;
 			} else if (rc == ISC_OK) {
-				isc_snprintf(l->note, sizeof(l->note), "not a disk (device type %u)", d.devtype);
+				isc_snprintf(l->note, sizeof(l->note), GS(MSG_NOT_A_DISK), d.devtype);
 			} else {
 				isc_strlcpy(l->note, s->err[0] ? s->err : isc_strerror(rc), sizeof(l->note));
 			}
@@ -359,7 +363,7 @@ int tool_remove_unit(u32 unit, char *err, u32 errsz)
 {
 	char names[80];
 	if (plat_mounted(unit, names, sizeof(names))) {
-		isc_snprintf(err, errsz, "unit %u is mounted (%s): unmount it first", unit, names);
+		isc_snprintf(err, errsz, GS(MSG_REMOVE_MOUNTED), unit, names);
 		return -1;
 	}
 	return conf_write_unit(unit, NULL, NULL, err, errsz);
@@ -399,23 +403,23 @@ int tool_mount(u32 unit, char *msg, u32 msgsz)
 	u32 bs;
 	u64 blocks;
 	int i, mounted = 0, failed = 0;
-	char err[160], names[80];
+	char err[160], names[80], ok[160], bad[200];
 
-	msg[0] = 0;
+	msg[0] = ok[0] = bad[0] = 0;
 	if (plat_mounted(unit, names, sizeof(names))) {
-		isc_snprintf(msg, msgsz, "Unit %u is already mounted as %s", unit, names);
+		isc_snprintf(msg, msgsz, GS(MSG_ALREADY_MOUNTED), unit, names);
 		return 0;
 	}
 	h = plat_unit_open(unit, err, sizeof(err));
 	if (!h) {
-		isc_snprintf(msg, msgsz, "Cannot open unit %u: %s", unit, err);
+		isc_snprintf(msg, msgsz, GS(MSG_CANNOT_OPEN), unit, err);
 		return -1;
 	}
 	plat_unit_geometry(h, &bs, &blocks);
 	ri = (rdb_info *)plat_alloc(sizeof(*ri));
 	buf = (u8 *)plat_alloc(bs < 512 ? 512 : bs);
 	if (!ri || !buf) {
-		isc_strlcpy(msg, "out of memory", msgsz);
+		isc_strlcpy(msg, GS(MSG_NOMEM), msgsz);
 		plat_unit_close(h);
 		if (ri) plat_free(ri);
 		if (buf) plat_free(buf);
@@ -424,7 +428,7 @@ int tool_mount(u32 unit, char *msg, u32 msgsz)
 	{
 		rd_ctx rc = { h };
 		if (rdb_read(rd_fn, &rc, bs, buf, 1, alloc_fn, ri)) {
-			isc_snprintf(msg, msgsz, "Unit %u: cannot read the disk", unit);
+			isc_snprintf(msg, msgsz, GS(MSG_CANNOT_READ), unit);
 			failed = 1;
 		}
 	}
@@ -435,7 +439,7 @@ int tool_mount(u32 unit, char *msg, u32 msgsz)
 	/* iSCSIStartup and the window can be at it at the same time: the other
 	 * one may have mounted the unit while we were logging in. */
 	if (!failed && plat_mounted(unit, names, sizeof(names))) {
-		isc_snprintf(msg, msgsz, "Unit %u is already mounted as %s", unit, names);
+		isc_snprintf(msg, msgsz, GS(MSG_ALREADY_MOUNTED), unit, names);
 		plat_unit_close(h);
 		for (i = 0; i < ri->nfs; i++) if (ri->fs[i].code) plat_free(ri->fs[i].code);
 		plat_free(ri);
@@ -450,17 +454,20 @@ int tool_mount(u32 unit, char *msg, u32 msgsz)
 			if (p->flags & 2) continue;            /* NOMOUNT */
 			isc_strlcpy(name, p->name, sizeof(name));
 			if (plat_mount(unit, ri, p, name, sizeof(name), err, sizeof(err))) {
-				u32 l = isc_strlen(msg);
-				isc_snprintf(msg + l, msgsz - l, "%s%s: %s", l ? "; " : "", p->name, err);
+				u32 l = isc_strlen(bad);
+				isc_snprintf(bad + l, sizeof(bad) - l, "%s%s: %s", l ? "; " : "", p->name, err);
 				failed++;
 			} else {
-				u32 l = isc_strlen(msg);
-				isc_snprintf(msg + l, msgsz - l, "%s%s:", l ? ", " : "Mounted ", name);
+				u32 l = isc_strlen(ok);
+				isc_snprintf(ok + l, sizeof(ok) - l, "%s%s:", l ? ", " : "", name);
 				mounted++;
 			}
 		}
+		if (mounted) isc_snprintf(msg, msgsz, GS(MSG_MOUNTED), ok);
+		if (mounted && failed) isc_strlcat(msg, "; ", msgsz);
+		if (failed) isc_strlcat(msg, bad, msgsz);
 		if (!ri->nparts)
-			isc_snprintf(msg, msgsz, "Unit %u: no partitions yet", unit);
+			isc_snprintf(msg, msgsz, GS(MSG_NO_PARTITIONS), unit);
 	} else if (!failed && fs_dostype(ri->boot_dostype)) {
 		/* A filesystem on the bare disk, no RDB: mount it whole. */
 		rdb_part *p = &ri->parts[0];
@@ -485,14 +492,14 @@ int tool_mount(u32 unit, char *msg, u32 msgsz)
 		p->env[16] = ri->boot_dostype;
 		isc_strlcpy(name, p->name, sizeof(name));
 		if (plat_mount(unit, ri, p, name, sizeof(name), err, sizeof(err))) {
-			isc_snprintf(msg, msgsz, "Unit %u (%s, no RDB): %s", unit, ri->boot_dostype_text, err);
+			isc_snprintf(msg, msgsz, GS(MSG_NO_RDB_ERROR), unit, ri->boot_dostype_text, err);
 			failed = 1;
 		} else {
-			isc_snprintf(msg, msgsz, "Mounted %s: (whole disk, %s)", name, ri->boot_dostype_text);
+			isc_snprintf(msg, msgsz, GS(MSG_MOUNTED_WHOLE), name, ri->boot_dostype_text);
 			mounted = 1;
 		}
 	} else if (!failed) {
-		isc_snprintf(msg, msgsz, "Unit %u: no partitions yet", unit);
+		isc_snprintf(msg, msgsz, GS(MSG_NO_PARTITIONS), unit);
 	}
 
 	plat_unit_close(h);
@@ -508,14 +515,14 @@ int tool_unmount(u32 unit, char *msg, u32 msgsz)
 {
 	char names[80], err[120];
 	if (!plat_mounted(unit, names, sizeof(names))) {
-		isc_snprintf(msg, msgsz, "Unit %u is not mounted", unit);
+		isc_snprintf(msg, msgsz, GS(MSG_UNIT_NOT_MOUNTED), unit);
 		return 0;
 	}
 	if (plat_unmount(unit, err, sizeof(err))) {
 		isc_snprintf(msg, msgsz, "Unit %u: %s", unit, err);
 		return -1;
 	}
-	isc_snprintf(msg, msgsz, "Unmounted %s", names);
+	isc_snprintf(msg, msgsz, GS(MSG_UNMOUNTED), names);
 	return 0;
 }
 
@@ -549,7 +556,7 @@ int tool_auto_init(tool_auto *a, char *err, u32 errsz)
 	tool_unit *u = (tool_unit *)plat_alloc(sizeof(tool_unit) * TOOL_MAX_UNITS);
 	int n = 0, i;
 	isc_memset(a, 0, sizeof(*a));
-	if (!u) { isc_strlcpy(err, "out of memory", errsz); return -1; }
+	if (!u) { isc_strlcpy(err, GS(MSG_NOMEM), errsz); return -1; }
 	if (tool_units(u, TOOL_MAX_UNITS, &n, err, errsz)) { plat_free(u); return -1; }
 	for (i = 0; i < n; i++) {
 		tool_auto_unit *w;
@@ -629,20 +636,19 @@ static void io_text(u32 ops, u64 bytes, u64 ticks, u32 freq, char *out, u32 size
 {
 	char amount[24], sp[24];
 	tool_size_text(bytes >> 9, 512, amount, sizeof(amount));
-	isc_snprintf(out, size, "%s in %u requests", amount, ops);
 	if (ops && ticks && freq) {
 		speed_text(muldiv(bytes >> 10, freq, ticks), sp, sizeof(sp));
-		isc_strlcat(out, ", ", size);
-		isc_strlcat(out, sp, size);
-		isc_strlcat(out, " while busy", size);
+		isc_snprintf(out, size, GS(MSG_INFO_IO_SPEED), amount, ops, sp);
+	} else {
+		isc_snprintf(out, size, GS(MSG_INFO_IO), amount, ops);
 	}
 }
 
 static void ago_text(u32 s, char *out, u32 size)
 {
-	if (s >= 3600) isc_snprintf(out, size, "%u h %u min", s / 3600, s / 60 % 60);
-	else if (s >= 60) isc_snprintf(out, size, "%u min", s / 60);
-	else isc_snprintf(out, size, "%u s", s);
+	if (s >= 3600) isc_snprintf(out, size, GS(MSG_AGO_HOURS), s / 3600, s / 60 % 60);
+	else if (s >= 60) isc_snprintf(out, size, GS(MSG_AGO_MINUTES), s / 60);
+	else isc_snprintf(out, size, GS(MSG_AGO_SECONDS), s);
 }
 
 int tool_unit_info(u32 unit, tool_info *t, int probe, char *err, u32 errsz)
@@ -654,40 +660,40 @@ int tool_unit_info(u32 unit, tool_info *t, int probe, char *err, u32 errsz)
 	const char *nas = "";
 	int i, rc = -1, open;
 
-	if (!cfg || !p) { isc_strlcpy(err, "out of memory", errsz); goto out; }
+	if (!cfg || !p) { isc_strlcpy(err, GS(MSG_NOMEM), errsz); goto out; }
 	if (get_unit_cfg(unit, cfg, err, errsz)) goto out;
 	for (i = 0; i < TI_LINES; i++) isc_strlcpy(t->text[i], "-", W);
-	isc_snprintf(t->text[TI_NAS], W, "%s, port %u", cfg->host, cfg->port);
+	isc_snprintf(t->text[TI_NAS], W, GS(MSG_INFO_NAS), cfg->host, cfg->port);
 	isc_snprintf(t->text[TI_TARGET], W, "%s, LUN %u", cfg->target, cfg->lun);
 	if (plat_mounted(unit, names, sizeof(names))) isc_strlcpy(t->text[TI_VOLUMES], names, W);
-	else isc_strlcpy(t->text[TI_VOLUMES], "not mounted", W);
+	else isc_strlcpy(t->text[TI_VOLUMES], GS(MSG_INFO_NOT_MOUNTED), W);
 	if (probe) t->nas = portal_answers(cfg->host, cfg->port) == ISC_OK ? 1 : 2;
-	if (t->nas) nas = t->nas == 1 ? ". The NAS answers." : ". The NAS does not answer!";
+	if (t->nas) nas = t->nas == 1 ? GS(MSG_INFO_NAS_UP) : GS(MSG_INFO_NAS_DOWN);
 	open = plat_unit_info(unit, p);
 	t->link = !open ? TOOL_LINK_OFF : p->connected ? TOOL_LINK_ON : TOOL_LINK_LOST;
 	rc = 0;
 	if (!open) {
-		isc_snprintf(t->text[TI_STATE], W, "Not in use, no connection%s", nas);
+		isc_snprintf(t->text[TI_STATE], W, GS(MSG_INFO_OFF), nas);
 		t->have_prev = 0;
 		goto out;
 	}
 
 	tool_size_text(p->blocks, p->block_size, a, sizeof(a));
-	isc_snprintf(t->text[TI_DISK], W, "%s %s %s, %s, %u byte blocks%s", p->vendor, p->product, p->revision, a,
-	             p->block_size, p->write_protected ? ", read only" : "");
+	isc_snprintf(t->text[TI_DISK], W, GS(MSG_INFO_DISK), p->vendor, p->product, p->revision, a,
+	             p->block_size, p->write_protected ? GS(MSG_READONLY) : "");
 	if (!p->connected) {
-		isc_snprintf(t->text[TI_STATE], W, "Connection lost, comes back when used%s", nas);
+		isc_snprintf(t->text[TI_STATE], W, GS(MSG_INFO_LOST), nas);
 	} else if (!p->stats) {
-		isc_snprintf(t->text[TI_STATE], W, "Connected, %u reconnects", p->reconnects);
-		isc_strlcpy(t->text[TI_READ], "reboot to get the numbers (older iscsi.device in memory)", W);
+		isc_snprintf(t->text[TI_STATE], W, GS(MSG_INFO_CONNECTED_OLD), p->reconnects);
+		isc_strlcpy(t->text[TI_READ], GS(MSG_INFO_OLD_DEVICE), W);
 	} else {
 		ago_text(p->connected_secs, a, sizeof(a));
 		ago_text(p->heard_secs, b, sizeof(b));
-		isc_snprintf(t->text[TI_STATE], W, "Connected %s, %u reconnects, NAS heard %s ago", a,
+		isc_snprintf(t->text[TI_STATE], W, GS(MSG_INFO_CONNECTED), a,
 		             p->reconnects, b);
 	}
-	isc_snprintf(t->text[TI_ERRORS], W, "%u%s%s", p->errors, p->last_error[0] ? ", last message: " : "",
-	             p->last_error);
+	if (p->last_error[0]) isc_snprintf(t->text[TI_ERRORS], W, GS(MSG_INFO_ERRORS), p->errors, p->last_error);
+	else isc_snprintf(t->text[TI_ERRORS], W, "%u", p->errors);
 	if (p->stats) {
 		u32 now = plat_io()->now_ms(NULL), ops = p->reads + p->writes;
 		io_text(p->reads, p->read_bytes, p->read_ticks, p->tick_freq, t->text[TI_READ], W);
@@ -696,7 +702,7 @@ int tool_unit_info(u32 unit, tool_info *t, int probe, char *err, u32 errsz)
 			u32 ms = now - t->prev_ms;
 			speed_text(muldiv(p->read_bytes - t->prev_read, 1000, (u64)ms << 10), a, sizeof(a));
 			speed_text(muldiv(p->write_bytes - t->prev_write, 1000, (u64)ms << 10), b, sizeof(b));
-			isc_snprintf(t->text[TI_NOW], W, "reading %s, writing %s", a, b);
+			isc_snprintf(t->text[TI_NOW], W, GS(MSG_INFO_NOW), a, b);
 		}
 		t->have_prev = 1;
 		t->prev_ms = now;
@@ -705,7 +711,7 @@ int tool_unit_info(u32 unit, tool_info *t, int probe, char *err, u32 errsz)
 		if (ops && p->tick_freq) {
 			ms_text(muldiv(p->read_ticks + p->write_ticks, 10000, mul64(ops, p->tick_freq)), a, sizeof(a));
 			ms_text(muldiv(p->max_ticks, 10000, p->tick_freq), b, sizeof(b));
-			isc_snprintf(t->text[TI_RESPONSE], W, "%s per request on average, slowest %s", a, b);
+			isc_snprintf(t->text[TI_RESPONSE], W, GS(MSG_INFO_RESPONSE), a, b);
 		}
 	}
 out:
@@ -726,12 +732,12 @@ int tool_speed_test(u32 unit, char *msg, u32 msgsz)
 	u8 *buf;
 	int rc = -1;
 	void *h = plat_unit_open(unit, err, sizeof(err));
-	if (!h) { isc_snprintf(msg, msgsz, "Cannot open unit %u: %s", unit, err); return -1; }
+	if (!h) { isc_snprintf(msg, msgsz, GS(MSG_CANNOT_OPEN), unit, err); return -1; }
 	plat_unit_geometry(h, &bs, &blocks);
 	per = SPEED_CHUNK / bs;
 	buf = (u8 *)plat_alloc(SPEED_CHUNK);
 	if (!buf || blocks < per) {
-		isc_strlcpy(msg, buf ? "The disk is too small for a speed test" : "out of memory", msgsz);
+		isc_strlcpy(msg, buf ? GS(MSG_SPEED_SMALL) : GS(MSG_NOMEM), msgsz);
 		goto out;
 	}
 	t0 = plat_io()->now_ms(NULL);
@@ -753,11 +759,11 @@ int tool_speed_test(u32 unit, char *msg, u32 msgsz)
 	}
 	ms = plat_io()->now_ms(NULL) - t0;
 	ms_text(ms * 10 / n, lat, sizeof(lat));
-	isc_snprintf(msg, msgsz, "Reads %s in a row; single blocks take %s each", sp, lat);
+	isc_snprintf(msg, msgsz, GS(MSG_SPEED_RESULT), sp, lat);
 	rc = 0;
 	goto out;
 failed:
-	isc_snprintf(msg, msgsz, "Unit %u: read error during the speed test", unit);
+	isc_snprintf(msg, msgsz, GS(MSG_SPEED_ERROR), unit);
 out:
 	plat_free(buf);
 	plat_unit_close(h);

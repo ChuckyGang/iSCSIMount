@@ -106,16 +106,7 @@ jobs:
       - name: Create LHA archive
         run: |
           ARCHIVE="iSCSIMount-PROTO.lha"   # fixed name: one link always gets the newest
-          python3 support/make_lha.py "$ARCHIVE" \
-            "iSCSIMount/iSCSIMount:out/iSCSIMount" \
-            "iSCSIMount/iSCSIMount.info:out/iSCSIMount.info" \
-            "iSCSIMount/iSCSIStartup:out/iSCSIStartup" \
-            "iSCSIMount/iSCSIStartup.info:out/iSCSIStartup.info" \
-            "iSCSIMount/Devs/iscsi.device:out/iscsi.device" \
-            "iSCSIMount/README.md:README.md" \
-            "iSCSIMount/LICENSE:LICENSE" \
-            "iSCSIMount/Catalogs/iSCSIMount.cd:catalogs/iSCSIMount.cd" \
-            "iSCSIMount/support/gencat.py:support/gencat.py"
+          make lha LHA="$ARCHIVE"
           ls -lh "$ARCHIVE"
       - name: Replace rolling PROTO release
         env:
@@ -125,6 +116,6 @@ jobs:
           git push --delete origin proto 2>/dev/null || true
           gh release create proto \
             --title "iSCSIMount ${{ steps.date.outputs.DATE }} PROTO" \
-            --notes "Automated prototype build from commit \`${{ github.sha }}\`. iSCSIMount has iscsi.device built in; Devs/iscsi.device is only for other programs that want it from DEVS:. Untested on real hardware." \
+            --notes "Automated prototype build from commit \`${{ github.sha }}\`. iSCSIMount has iscsi.device built in; Devs/iscsi.device is only for other programs that want it from DEVS:. To mount disks at startup, put iSCSIStartup and its icon in WBStartup." \
             --prerelease \
             "iSCSIMount-PROTO.lha"

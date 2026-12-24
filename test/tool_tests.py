@@ -5,7 +5,9 @@ test/target.py. Mounts are recorded by host/plat_host.c in a state file.
     python3 test/tool_tests.py [-k name]
 """
 import os
+import random
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -228,7 +230,7 @@ def t_info(e):
     try:
         e.run("ADD", *H, "TARGET=iqn.2026-12.test:i")
         out = e.run("INFO=0")
-        expect("Not in use, no connection. The NAS answers." in out and "not mounted" in out, "unused unit", out)
+        expect("Not in use, no connection; the NAS answers" in out and "not mounted" in out, "unused unit", out)
         e.run("MOUNT=0")
         out = e.run("INFO=0", "SPEED")
         for want in ("Mounted as  DH0: DH1:", "PYTGT TESTDISK 1.0, 64.0 MB, 512 byte blocks",
@@ -241,14 +243,14 @@ def t_info(e):
         expect("(online)" in e.run("LIST"), "list says online")
         e.env["ISCSI_FAKE_LOST"] = "1"
         out = e.run("INFO=0")
-        expect("Connection lost, comes back when used. The NAS answers." in out, "lost", out)
+        expect("Connection lost, comes back when used; the NAS answers" in out, "lost", out)
         expect("(lost)" in e.run("LIST"), "list says lost")
         e.run("INFO=7", rc=10)
     finally:
         t.stop()
     e.run("UNMOUNT=0")
     out = e.run("INFO=0")
-    expect("The NAS does not answer!" in out, "NAS off", out)
+    expect("the NAS does not answer!" in out, "NAS off", out)
 
 
 def t_no_portal(e):
@@ -313,7 +315,56 @@ def t_window_startup(e):
         t.stop()
 
 
-TESTS = [t_rdb_pfs, t_bare_and_empty, t_chap, t_acl, t_mountall, t_wait, t_wait_refused, t_info, t_no_portal, t_window, t_window_startup]
+def t_translation(e):
+    """The translator's way: template, translate, check, build the catalog."""
+    gen, cd = os.path.join(ROOT, "support", "gencat.py"), os.path.join(ROOT, "catalogs", "iSCSIMount.cd")
+    ct, cat = os.path.join(e.d, "x.ct"), os.path.join(e.d, "x.catalog")
+
+    def g(*a):
+        return subprocess.run([sys.executable, gen] + list(a), capture_output=True, text=True)
+    p = g("ct", cd, ct, "deutsch")
+    expect(p.returncode == 0, "template", p.stderr)
+    s = open(ct, encoding="latin-1").read()
+    expect(s.count("\nMounted %s\n") == 1, "message is in the template")
+    open(ct, "w", encoding="latin-1").write(s.replace("\nMounted %s\n", "\nEingeh\xe4ngt: %s\n"))
+    p = g("catalog", cd, ct, cat)
+    expect(p.returncode == 0, "catalog", p.stdout + p.stderr)
+    b = open(cat, "rb").read()
+    expect(b[:4] == b"FORM" and b[8:12] == b"CTLG" and b"Eingeh\xe4ngt: %s" in b and b"deutsch" in b, "catalog contents")
+    open(ct, "w", encoding="latin-1").write(s.replace("\nMounted %s\n", "\nEingehaengt: %d\n"))
+    expect(g("catalog", cd, ct, cat).returncode != 0, "wrong placeholder is refused")
+
+
+def t_lha(e):
+    """The release archive is compressed by our own code: unpack it with 7z."""
+    if not shutil.which("7z"):
+        print("  (skipped: no 7z)")
+        return
+    r = random.Random(5)
+    noise = r.randbytes(8192)
+    files = {"empty": b"", "one": b"x", "same": b"a" * 70000, "noise": noise, "window": noise + noise,
+             "text": open(os.path.join(ROOT, "README.md"), "rb").read(),
+             "program": open(GUI if os.path.exists(GUI) else TOOL, "rb").read()[:200000]}
+    for i in range(20):
+        files["r%d" % i] = bytes(r.choices(range(r.choice([1, 2, 3, 20, 256])), k=r.randrange(1, 30000)))
+    args = []
+    for n, data in files.items():
+        with open(os.path.join(e.d, n), "wb") as f:
+            f.write(data)
+        args.append("Dir/%s:%s" % (n, os.path.join(e.d, n)))
+    lha = os.path.join(e.d, "a.lha")
+    subprocess.run([sys.executable, os.path.join(ROOT, "support", "make_lha.py"), lha] + args,
+                   check=True, capture_output=True)
+    out = os.path.join(e.d, "unpacked")
+    p = subprocess.run(["7z", "x", "-y", "-o" + out, lha], capture_output=True, text=True)
+    expect(p.returncode == 0, "7z reads it", p.stdout + p.stderr)
+    for n, data in files.items():
+        with open(os.path.join(out, "Dir", n), "rb") as f:
+            expect(f.read() == data, "contents of " + n)
+    expect(os.path.getsize(lha) < sum(map(len, files.values())) * 3 // 4, "it is compressed")
+
+
+TESTS = [t_rdb_pfs, t_bare_and_empty, t_chap, t_acl, t_mountall, t_wait, t_wait_refused, t_info, t_no_portal, t_window, t_window_startup, t_translation, t_lha]
 
 
 def main():
