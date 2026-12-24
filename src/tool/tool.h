@@ -22,12 +22,16 @@ typedef struct tool_lun {
 	char note[120];
 } tool_lun;
 
+#define TOOL_LINK_OFF  0     /* nobody uses the unit: no connection */
+#define TOOL_LINK_ON   1
+#define TOOL_LINK_LOST 2     /* in use, but the connection is down */
+
 typedef struct tool_unit {
 	u32  unit;
 	isc_config cfg;
 	int  mounted;            /* DOS devices on it */
 	char names[80];          /* "DH5: DH6:" */
-	char state[60];
+	int  link;               /* TOOL_LINK_* */
 } tool_unit;
 
 typedef void (*tool_progress)(void *ud, const char *msg);
@@ -57,6 +61,27 @@ int  tool_mount(u32 unit, char *msg, u32 msgsz);
 int  tool_unmount(u32 unit, char *msg, u32 msgsz);
 /* Mount every unit with MOUNT=YES that is not mounted yet. */
 int  tool_mount_all(tool_progress cb, void *ud);
+
+/* Everything there is to tell about a unit, as lines "label", "text". */
+enum { TI_NAS, TI_TARGET, TI_DISK, TI_VOLUMES, TI_STATE, TI_READ, TI_WRITTEN, TI_NOW, TI_RESPONSE,
+       TI_ERRORS, TI_LINES };
+typedef struct tool_info {
+	char text[TI_LINES][120];
+	int  link;
+	int  nas;                /* last probe: 0 not done, 1 answers, 2 does not */
+	/* previous sample, for TI_NOW */
+	int  have_prev;
+	u32  prev_ms;
+	u64  prev_read, prev_write;
+} tool_info;
+/* Zero *t before the first call; call again for fresh numbers. probe: also
+ * try whether the NAS answers (takes up to 3 seconds). */
+int  tool_unit_info(u32 unit, tool_info *t, int probe, char *err, u32 errsz);
+/* TOOL_LINK_* now, without a login. */
+int  tool_link(u32 unit);
+/* Read speed test (reads only): sequential for up to 5 s, then single
+ * blocks all over the disk. */
+int  tool_speed_test(u32 unit, char *msg, u32 msgsz);
 
 /* Mount the MOUNT=YES units as soon as their NAS answers (iSCSIStartup and
  * MOUNTALL WAIT). Every unit is mounted once: one that the user unmounts

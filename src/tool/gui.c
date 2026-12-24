@@ -6,7 +6,7 @@
  *   Disks on the portal                       (listview)
  *   [x] Mount at startup   [Use and mount]
  *   Units of iscsi.device                     (listview)
- *   [Mount] [Unmount] [At startup] [Remove] [About]
+ *   [Mount] [Unmount] [Info] [x] At startup [Remove] [About]
  *   This Amiga's iSCSI name [iqn....]  [Set]
  *   status line
  *
@@ -45,7 +45,8 @@ typedef ULONG IPTR;
 
 enum {
 	GID_PORTAL = 1, GID_PORT, GID_FIND, GID_USER, GID_SECRET, GID_LUNS, GID_AUTO, GID_USE,
-	GID_UNITS, GID_MOUNT, GID_UNMOUNT, GID_STARTUP, GID_REMOVE, GID_ABOUT, GID_INITIATOR, GID_SETINI
+	GID_UNITS, GID_MOUNT, GID_UNMOUNT, GID_STARTUP, GID_REMOVE, GID_ABOUT, GID_INITIATOR, GID_SETINI,
+	GID_INFO, GID_SPEED, GID_CLOSE
 };
 
 #define ROW_LEN 160
@@ -58,7 +59,7 @@ struct Gui {
 	UWORD          fh, cw, baseline, bor_l, bor_t, bor_r, bor_b;
 	struct Window *win;
 	struct Gadget *glist, *g_portal, *g_port, *g_user, *g_secret, *g_luns, *g_auto, *g_units, *g_ini;
-	struct Gadget *g_use, *g_mount, *g_unmount, *g_startup, *g_remove;
+	struct Gadget *g_use, *g_mount, *g_unmount, *g_startup, *g_remove, *g_info;
 	struct List    lunl, unitl;
 	struct Row     lunrow[TOOL_MAX_LUNS], unitrow[TOOL_MAX_UNITS];
 	tool_lun       luns[TOOL_MAX_LUNS];
@@ -68,6 +69,7 @@ struct Gui {
 	char           portal[ISC_HOST_MAX], portstr[8], user[128], secret[128], initiator[ISC_NAME_MAX];
 	UWORD          status_y, win_w, win_h;
 	char           status[200];
+	ULONG          tsig;            /* timer signal, 0 = no timer */
 	BOOL           quit;
 };
 
@@ -225,6 +227,8 @@ static void update_buttons(struct Gui *g)
 	disable(g->g_mount, g->win, !unit_ok || mounted);
 	disable(g->g_unmount, g->win, !mounted);
 	disable(g->g_startup, g->win, !unit_ok);
+	tag_set(g->g_startup, g->win, GTCB_Checked, unit_ok && g->units[g->unitsel].cfg.automount);
+	disable(g->g_info, g->win, !unit_ok);
 	disable(g->g_remove, g->win, !unit_ok || mounted);
 }
 
@@ -243,13 +247,10 @@ static void fill_units(struct Gui *g)
 		struct Row *r = &g->unitrow[i];
 		const char *t = u->cfg.target, *c;
 		for (c = t; *c; c++) if (*c == ':') t = c + 1;
-		isc_snprintf(r->text, ROW_LEN, "%2u  %-12s %s  %s LUN %u%s", u->unit,
+		isc_snprintf(r->text, ROW_LEN, "%2u  %-7s %-10s %s  %s LUN %u%s", u->unit,
+		             GS(u->link == TOOL_LINK_ON ? MSG_LINK_ON : u->link == TOOL_LINK_LOST ? MSG_LINK_LOST : MSG_LINK_OFF),
 		             u->mounted ? u->names : GS(MSG_NOT_MOUNTED), u->cfg.host, t, u->cfg.lun,
 		             u->cfg.automount ? GS(MSG_ROW_STARTUP) : "");
-		if (u->state[0]) {
-			u32 n = isc_strlen(r->text);
-			isc_snprintf(r->text + n, ROW_LEN - n, "  (%s)", u->state);
-		}
 		r->node.ln_Name = r->text;
 		add_tail(&g->unitl, &r->node);
 	}
@@ -391,11 +392,15 @@ static void toggle_startup(struct Gui *g)
 	int on;
 	if (!u) return;
 	unit = u->unit;
-	on = !u->cfg.automount;
-	if (tool_set_automount(unit, on, err, sizeof(err))) { report(g, err, 1); return; }
+	on = gad_checked(g->g_startup, g->win);
+	if (tool_set_automount(unit, on, err, sizeof(err))) {
+		update_buttons(g);              /* the tick back to what is saved */
+		report(g, err, 1);
+		return;
+	}
 	fill_units(g);
 	select_unit(g, unit);
-	set_status(g, !on ? "" : plat_startup_installed() ? GS(MSG_STARTUP_ON) : GS(MSG_STARTUP_HINT));
+	set_status(g, !on ? GS(MSG_STARTUP_OFF) : plat_startup_installed() ? GS(MSG_STARTUP_ON) : GS(MSG_STARTUP_HINT));
 }
 
 static void remove_sel(struct Gui *g)
@@ -430,38 +435,6 @@ static void about(struct Gui *g)
 	tell(g->win, s);
 }
 
-static void handle(struct Gui *g, ULONG cls, UWORD code, struct Gadget *gad)
-{
-	if (cls == IDCMP_CLOSEWINDOW) { g->quit = TRUE; return; }
-	if (cls == IDCMP_REFRESHWINDOW) { GT_BeginRefresh(g->win); draw_status(g); GT_EndRefresh(g->win, TRUE); return; }
-	if (cls == IDCMP_ACTIVEWINDOW) {
-		/* Back from another program (AmiPart, HDToolBox, a Shell): it may
-		 * have mounted or unmounted volumes on our units meanwhile. */
-		LONG keep = g->unitsel;
-		u32 unit = keep >= 0 && keep < g->nunits ? g->units[keep].unit : 0xFFFFFFFFu;
-		fill_units(g);
-		if (unit != 0xFFFFFFFFu) select_unit(g, unit);
-		return;
-	}
-	if (cls != IDCMP_GADGETUP) return;
-	switch (gad->GadgetID) {
-	case GID_PORTAL:  if (code != 9) find(g); break;   /* Return, not Tab */
-	case GID_FIND:    find(g); break;
-	case GID_LUNS:    g->lunsel = code; update_buttons(g); break;
-	case GID_USE:     use_and_mount(g); break;
-	case GID_UNITS:   g->unitsel = code; update_buttons(g); break;
-	case GID_MOUNT:   mount_sel(g, TRUE); break;
-	case GID_UNMOUNT: mount_sel(g, FALSE); break;
-	case GID_STARTUP: toggle_startup(g); break;
-	case GID_REMOVE:  remove_sel(g); break;
-	case GID_ABOUT:   about(g); break;
-	case GID_INITIATOR: if (code != 9) set_initiator(g); break;
-	case GID_SETINI:  set_initiator(g); break;
-	}
-}
-
-/* ------------------------------------------------------------- window */
-
 static struct Window *open_win(struct Gui *g, const char *title, UWORD w, UWORD h, struct Gadget *gl)
 {
 	struct TagItem wt[11];
@@ -488,13 +461,195 @@ static struct Window *open_win(struct Gui *g, const char *title, UWORD w, UWORD 
 	}
 }
 
+/* Wait for the window or the timer. TRUE = the timer. */
+static BOOL wait_window(struct Gui *g, struct Window *w)
+{
+#ifndef ISCSI_HOST
+	if (g->tsig) return (Wait((1UL << w->UserPort->mp_SigBit) | g->tsig) & g->tsig) != 0;
+#else
+	(void)g;
+#endif
+	WaitPort(w->UserPort);
+	return FALSE;
+}
+
+/* Connections come and go without us: keep the unit list right. Rebuilt
+ * only when something changed, so it does not flicker. */
+static void check_links(struct Gui *g)
+{
+	int i;
+	for (i = 0; i < g->nunits; i++)
+		if (tool_link(g->units[i].unit) != g->units[i].link) { fill_units(g); return; }
+}
+
+/* ------------------------------------------------------- info window */
+
+struct InfoWin {
+	struct Window *win;
+	tool_info ti;
+	char shown[TI_LINES + 1][120];     /* + the speed test line */
+	UWORD x, vx, y, right;
+};
+
+static void info_line(struct Gui *g, struct InfoWin *iw, int line, const char *text, BOOL force)
+{
+	struct RastPort *rp = iw->win->RPort;
+	UWORD y = iw->y + line * (g->fh + 2), x = line == TI_LINES ? iw->x : iw->vx;
+	ULONG len = isc_strlen(text), max = (iw->right - x + 1) / g->cw;
+	if (!force && !isc_strcmp(iw->shown[line], text)) return;
+	isc_strlcpy(iw->shown[line], text, sizeof(iw->shown[line]));
+	SetAPen(rp, 0);
+	RectFill(rp, x, y, iw->right, y + g->fh - 1);
+	SetAPen(rp, 1);
+	SetDrMd(rp, JAM1);
+	Move(rp, x, y + g->baseline);
+	Text(rp, (CONST_STRPTR)text, len > max ? max : len);
+}
+
+static void info_draw(struct Gui *g, struct InfoWin *iw, u32 unit, BOOL probe)
+{
+	char err[160];
+	int i;
+	if (tool_unit_info(unit, &iw->ti, probe, err, sizeof(err))) return;
+	for (i = 0; i < TI_LINES; i++) info_line(g, iw, i, iw->ti.text[i], FALSE);
+}
+
+static void info_window(struct Gui *g)
+{
+	static const LONG labels[TI_LINES] = { MSG_TI_NAS, MSG_TI_TARGET, MSG_TI_DISK, MSG_TI_VOLUMES, MSG_TI_STATE,
+		MSG_TI_READ, MSG_TI_WRITTEN, MSG_TI_NOW, MSG_TI_RESPONSE, MSG_TI_ERRORS };
+	tool_unit *u = cur_unit(g);
+	struct InfoWin *iw;
+	struct Gadget *gl = NULL, *prev;
+	struct NewGadget ng;
+	UWORD pad = 4, bh = g->fh + 6, lw = 0, by, bw, w, i;
+	char title[60], msg[200];
+	BOOL done = FALSE;
+	u32 unit;
+	if (!u) return;
+	unit = u->unit;
+	iw = (struct InfoWin *)plat_alloc(sizeof(*iw));
+	if (!iw) return;
+	for (i = 0; i < TI_LINES; i++) {
+		w = textw(g, GS(labels[i]));
+		if (w > lw) lw = w;
+	}
+	iw->x = g->bor_l + 8;
+	iw->vx = iw->x + lw + 2 * g->cw;
+	iw->y = g->bor_t + 6;
+	w = g->win_w;
+	iw->right = w - g->bor_r - 5;
+	by = iw->y + (TI_LINES + 1) * (g->fh + 2) + 6;
+
+	if (!CreateContext(&gl)) { plat_free(iw); return; }
+	isc_memset(&ng, 0, sizeof(ng));
+	ng.ng_VisualInfo = g->vi;
+	ng.ng_TextAttr = g->scr->Font;
+	ng.ng_TopEdge = by;
+	ng.ng_Height = bh;
+	bw = textw(g, GS(MSG_BTN_SPEED)) + 24;
+	ng.ng_LeftEdge = iw->x; ng.ng_Width = bw;
+	prev = mk(gl, &ng, BUTTON_KIND, GS(MSG_BTN_SPEED), GID_SPEED, PLACETEXT_IN, 0, 0, 0, 0);
+	ng.ng_LeftEdge = w - g->bor_r - 8 - bw;
+	prev = mk(prev, &ng, BUTTON_KIND, GS(MSG_BTN_CLOSE), GID_CLOSE, PLACETEXT_IN, 0, 0, 0, 0);
+	isc_snprintf(title, sizeof(title), GS(MSG_INFO_TITLE), unit);
+	if (prev) iw->win = open_win(g, title, w, by + bh + pad + g->bor_b, gl);
+	if (!iw->win) { FreeGadgets(gl); plat_free(iw); return; }
+
+	SetAPen(iw->win->RPort, 1);
+	SetDrMd(iw->win->RPort, JAM1);
+	for (i = 0; i < TI_LINES; i++) {
+		const char *l = GS(labels[i]);
+		Move(iw->win->RPort, iw->x, iw->y + i * (g->fh + 2) + g->baseline);
+		Text(iw->win->RPort, (CONST_STRPTR)l, isc_strlen(l));
+	}
+	info_draw(g, iw, unit, FALSE);          /* at once ... */
+	info_draw(g, iw, unit, TRUE);           /* ... and with the NAS asked, 3 s at most */
+	plat_timer_again(1);
+	while (!done) {
+		struct IntuiMessage *m;
+		BOOL speed = FALSE;
+		if (wait_window(g, iw->win)) {
+			info_draw(g, iw, unit, FALSE);
+			plat_timer_again(1);
+		}
+		while ((m = GT_GetIMsg(iw->win->UserPort)) != NULL) {
+			ULONG cls = m->Class;
+			struct Gadget *gad = (struct Gadget *)m->IAddress;
+			UWORD id = cls == IDCMP_GADGETUP ? gad->GadgetID : 0;
+			GT_ReplyIMsg(m);
+			if (cls == IDCMP_REFRESHWINDOW) { GT_BeginRefresh(iw->win); GT_EndRefresh(iw->win, TRUE); }
+			if (cls == IDCMP_CLOSEWINDOW || id == GID_CLOSE) done = TRUE;
+			if (id == GID_SPEED) speed = TRUE;
+		}
+		if (speed && !done) {
+			info_line(g, iw, TI_LINES, GS(MSG_SPEED_RUNNING), TRUE);
+			tool_speed_test(unit, msg, sizeof(msg));
+			info_line(g, iw, TI_LINES, msg, TRUE);
+			iw->ti.have_prev = 0;       /* "right now" is not about the test */
+			info_draw(g, iw, unit, FALSE);
+			plat_timer_again(1);
+		}
+	}
+	CloseWindow(iw->win);
+	FreeGadgets(gl);
+	plat_free(iw);
+	check_links(g);
+	plat_timer_again(2);
+}
+
+/* A disk that is a unit already: the tick box next to Use and mount shows
+ * its setting, or pressing that button would silently change it. */
+static void lun_selected(struct Gui *g)
+{
+	int i;
+	if (g->lunsel >= 0 && g->lunsel < g->nluns && g->luns[g->lunsel].unit >= 0)
+		for (i = 0; i < g->nunits; i++)
+			if ((int)g->units[i].unit == g->luns[g->lunsel].unit)
+				tag_set(g->g_auto, g->win, GTCB_Checked, g->units[i].cfg.automount != 0);
+	update_buttons(g);
+}
+
+static void handle(struct Gui *g, ULONG cls, UWORD code, struct Gadget *gad)
+{
+	if (cls == IDCMP_CLOSEWINDOW) { g->quit = TRUE; return; }
+	if (cls == IDCMP_REFRESHWINDOW) { GT_BeginRefresh(g->win); draw_status(g); GT_EndRefresh(g->win, TRUE); return; }
+	if (cls == IDCMP_ACTIVEWINDOW) {
+		/* Back from another program (AmiPart, HDToolBox, a Shell): it may
+		 * have mounted or unmounted volumes on our units meanwhile. */
+		LONG keep = g->unitsel;
+		u32 unit = keep >= 0 && keep < g->nunits ? g->units[keep].unit : 0xFFFFFFFFu;
+		fill_units(g);
+		if (unit != 0xFFFFFFFFu) select_unit(g, unit);
+		return;
+	}
+	if (cls != IDCMP_GADGETUP) return;
+	switch (gad->GadgetID) {
+	case GID_PORTAL:  if (code != 9) find(g); break;   /* Return, not Tab */
+	case GID_FIND:    find(g); break;
+	case GID_LUNS:    g->lunsel = code; lun_selected(g); break;
+	case GID_USE:     use_and_mount(g); break;
+	case GID_UNITS:   g->unitsel = code; update_buttons(g); break;
+	case GID_MOUNT:   mount_sel(g, TRUE); break;
+	case GID_UNMOUNT: mount_sel(g, FALSE); break;
+	case GID_INFO:    info_window(g); break;
+	case GID_STARTUP: toggle_startup(g); break;
+	case GID_REMOVE:  remove_sel(g); break;
+	case GID_ABOUT:   about(g); break;
+	case GID_INITIATOR: if (code != 9) set_initiator(g); break;
+	case GID_SETINI:  set_initiator(g); break;
+	}
+}
+
+/* ------------------------------------------------------------- window */
+
 static BOOL build_main(struct Gui *g)
 {
 	struct Gadget *prev;
 	struct NewGadget ng;
-	UWORD pad = 4, bh, iw, y, x0, lw, sw, bw, lvh, w2, i;
-	static const LONG brow[5] = { MSG_BTN_MOUNT, MSG_BTN_UNMOUNT, MSG_BTN_STARTUP, MSG_BTN_REMOVE, MSG_BTN_ABOUT };
-	static const UWORD bid[5] = { GID_MOUNT, GID_UNMOUNT, GID_STARTUP, GID_REMOVE, GID_ABOUT };
+	UWORD pad = 4, bh, iw, y, x0, lw, sw, bw, lvh, w2, i, x;
+	static const LONG brow[6] = { MSG_BTN_MOUNT, MSG_BTN_UNMOUNT, MSG_BTN_INFO, MSG_BTN_STARTUP, MSG_BTN_REMOVE, MSG_BTN_ABOUT };
+	static const UWORD bid[6] = { GID_MOUNT, GID_UNMOUNT, GID_INFO, GID_STARTUP, GID_REMOVE, GID_ABOUT };
 
 	g->win_w = g->scr->Width < 640 ? g->scr->Width : 640;
 	iw = g->win_w - g->bor_l - g->bor_r;
@@ -562,14 +717,27 @@ static BOOL build_main(struct Gui *g)
 	prev = g->g_units = mk(prev, &ng, LISTVIEW_KIND, GS(MSG_UNITS), GID_UNITS, PLACETEXT_ABOVE,
 	                       GTLV_Labels, (IPTR)&g->unitl, GTLV_ShowSelected, 0);
 	y += ng.ng_Height + pad;
-	bw = (iw - 6 * pad) / 5;
+	w2 = 26 + 8 + textw(g, GS(MSG_BTN_STARTUP)) + 12;     /* the tick box and its label */
+	bw = (iw - 7 * pad - w2) / 5;
+	x = x0;
 	ng.ng_TopEdge = y; ng.ng_Height = bh; ng.ng_Width = bw;
-	for (i = 0; i < 5; i++) {
-		ng.ng_LeftEdge = x0 + i * (bw + pad);
+	for (i = 0; i < 6; i++) {
+		ng.ng_LeftEdge = x;
+		x += (bid[i] == GID_STARTUP ? w2 : bw) + pad;
+		if (bid[i] == GID_STARTUP) {       /* a tick box: shows and sets it */
+			struct NewGadget cb = ng;
+			cb.ng_LeftEdge += 4;
+			cb.ng_Width = 26;
+			cb.ng_TopEdge += (bh - (g->fh + 3)) / 2;
+			cb.ng_Height = g->fh + 3;
+			prev = g->g_startup = mk(prev, &cb, CHECKBOX_KIND, GS(brow[i]), bid[i], PLACETEXT_RIGHT,
+			                         GA_Disabled, TRUE, GTCB_Checked, 0);
+			continue;
+		}
 		prev = mk(prev, &ng, BUTTON_KIND, GS(brow[i]), bid[i], PLACETEXT_IN, GA_Disabled, bid[i] != GID_ABOUT, 0, 0);
 		if (bid[i] == GID_MOUNT) g->g_mount = prev;
 		if (bid[i] == GID_UNMOUNT) g->g_unmount = prev;
-		if (bid[i] == GID_STARTUP) g->g_startup = prev;
+		if (bid[i] == GID_INFO) g->g_info = prev;
 		if (bid[i] == GID_REMOVE) g->g_remove = prev;
 	}
 
@@ -627,9 +795,14 @@ int gui_run(void)
 	fill_units(g);
 	set_status(g, g->nunits ? GS(MSG_WELCOME_UNITS) : GS(MSG_WELCOME));
 
+	g->tsig = plat_timer_start();
+	plat_timer_again(2);
 	while (!g->quit) {
 		struct IntuiMessage *m;
-		WaitPort(g->win->UserPort);
+		if (wait_window(g, g->win)) {
+			check_links(g);
+			plat_timer_again(2);
+		}
 		while ((m = GT_GetIMsg(g->win->UserPort)) != NULL) {
 			ULONG cls = m->Class;
 			UWORD code = m->Code;
@@ -640,6 +813,7 @@ int gui_run(void)
 		}
 	}
 done:
+	plat_timer_stop();
 	if (g->win) CloseWindow(g->win);
 	if (g->glist) FreeGadgets(g->glist);
 	if (g->vi) FreeVisualInfo(g->vi);

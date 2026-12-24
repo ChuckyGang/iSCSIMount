@@ -647,8 +647,13 @@ static int login_any(isc_session *s)
 		if (rc != REDIRECT) break;
 	}
 	if (rc == REDIRECT) rc = seterr(s, ISC_ERR_LOGIN, "too many login redirects");
-	if (rc != ISC_OK) isc_drop(s);
-	else s->up = 1;
+	if (rc != ISC_OK) {
+		isc_drop(s);
+	} else {
+		s->up = 1;
+		s->logins++;
+		s->login_ms = s->heard_ms = s->io->now_ms(s->ctx);
+	}
 	return rc;
 }
 
@@ -888,6 +893,7 @@ int isc_command(isc_session *s, isc_cmd *c)
 		rc = isc_exec(s, c);
 		if (rc == ISC_OK) {
 			failing = 0;
+			s->heard_ms = s->io->now_ms(s->ctx);
 			if (is_unit_attention(c) && ua++ < 8)
 				continue;                               /* reset/power-on report: just retry */
 			if ((c->status == 0x08 || c->status == 0x28) && busy++ < 50) {   /* BUSY, TASK SET FULL */
@@ -937,6 +943,7 @@ int isc_poll(isc_session *s)
 		isc_drop(s);
 		return rc;
 	}
+	s->heard_ms = s->io->now_ms(s->ctx);
 	if (s->logout_requested) isc_logout(s);
 	return ISC_OK;
 }

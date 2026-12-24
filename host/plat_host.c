@@ -206,11 +206,36 @@ int plat_unmount(u32 unit, char *err, u32 errsz)
 	return 0;
 }
 
-void plat_unit_state(u32 unit, char *out, u32 size)
+/* Made-up numbers for a mounted unit, so the tests can check the sums. */
+int plat_unit_info(u32 unit, plat_info *i)
 {
-	(void)unit;
-	isc_strlcpy(out, "connected", size);
+	char names[80];
+	if (!plat_mounted(unit, names, sizeof(names))) return 0;
+	memset(i, 0, sizeof(*i));
+	i->connected = !getenv("ISCSI_FAKE_LOST");
+	i->reconnects = 2;
+	strcpy(i->vendor, "PYTGT");
+	strcpy(i->product, "TESTDISK");
+	strcpy(i->revision, "1.0");
+	i->block_size = 512;
+	i->blocks = 131072;
+	i->stats = 1;
+	i->connected_secs = 3725;
+	i->heard_secs = 4;
+	i->tick_freq = 709379;
+	i->reads = 1000;
+	i->writes = 10;
+	i->read_bytes = 6ull << 30;               /* 6 GB in 1000 s */
+	i->read_ticks = 709379ull * 1000;
+	i->write_bytes = 1 << 20;                 /* 1 MB in 2 s */
+	i->write_ticks = 709379ull * 2;
+	i->max_ticks = 709379 / 4;
+	return 1;
 }
+
+u32 plat_timer_start(void) { return 0; }
+void plat_timer_again(u32 seconds) { (void)seconds; }
+void plat_timer_stop(void) { }
 
 void *plat_alloc(u32 size) { return calloc(1, size ? size : 1); }
 void plat_free(void *p) { free(p); }

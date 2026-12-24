@@ -41,7 +41,7 @@ DevName:
 
 	.globl  DevIdString
 DevIdString:
-	.ascii  "iscsi.device 1.0 (19.12.2026)"
+	.ascii  "iscsi.device 1.1 (24.12.2026)"
 	.byte   13, 10, 0
 	.balign 2
 

@@ -16,6 +16,7 @@
 #include <resources/filesysres.h>
 #include <libraries/expansion.h>
 #include <devices/trackdisk.h>
+#include <devices/timer.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/expansion.h>
@@ -603,31 +604,109 @@ int plat_unmount(u32 unit, char *err, u32 errsz)
 	return 0;
 }
 
-void plat_unit_state(u32 unit, char *out, u32 size)
+int plat_unit_info(u32 unit, plat_info *i)
 {
+	struct Library *dev;
 	struct MsgPort *port;
 	struct IOStdReq *io;
 	struct IscsiStatus *st;
-	out[0] = 0;
-	/* Only while mounted: the handler keeps the unit open, so this open is
-	 * instant and starts no new session. */
-	if (!plat_mounted(unit, out, size)) { out[0] = 0; return; }
-	out[0] = 0;
+	char names[80];
+	int ok = 0, peek;
+	Forbid();
+	dev = (struct Library *)FindName(&SysBase->DeviceList, (CONST_STRPTR)ISCSI_DEVNAME);
+	peek = dev && (dev->lib_Version > 1 || dev->lib_Revision >= 1);
+	Permit();
+	if (!dev) return 0;
+	/* An older device still in memory would log in when opened. While the
+	 * unit is mounted its handler has it open and that cannot happen. */
+	if (!peek && !plat_mounted(unit, names, sizeof(names))) return 0;
 	port = CreateMsgPort();
 	io = port ? (struct IOStdReq *)CreateIORequest(port, sizeof(*io)) : NULL;
 	st = (struct IscsiStatus *)plat_alloc(sizeof(*st));
-	if (io && st && !OpenDevice((CONST_STRPTR)ISCSI_DEVNAME, unit, (struct IORequest *)io, 0)) {
+	if (io && st && !OpenDevice((CONST_STRPTR)ISCSI_DEVNAME, unit, (struct IORequest *)io, ISCSIF_PEEK)) {
 		io->io_Command = ISCSICMD_STATUS;
 		io->io_Data = st;
 		io->io_Length = sizeof(*st);
 		if (!DoIO((struct IORequest *)io)) {
-			if (st->is_Connected && !st->is_Reconnects) isc_strlcpy(out, "connected", size);
-			else if (st->is_Connected) isc_snprintf(out, size, "connected, %u reconnects", st->is_Reconnects);
-			else isc_strlcpy(out, "reconnecting", size);
+			ok = 1;
+			isc_memset(i, 0, sizeof(*i));
+			i->connected = st->is_Connected != 0;
+			i->reconnects = st->is_Reconnects;
+			i->errors = st->is_Errors;
+			isc_strlcpy(i->vendor, st->is_Vendor, sizeof(i->vendor));
+			isc_strlcpy(i->product, st->is_Product, sizeof(i->product));
+			isc_strlcpy(i->revision, st->is_Revision, sizeof(i->revision));
+			i->block_size = st->is_BlockSize;
+			i->blocks = ((u64)st->is_BlocksHi << 32) | st->is_BlocksLo;
+			i->write_protected = st->is_WriteProtected != 0;
+			isc_strlcpy(i->last_error, st->is_LastError, sizeof(i->last_error));
+			if (st->is_Version >= 2) {
+				i->stats = 1;
+				i->connected_secs = st->is_ConnectedSecs;
+				i->heard_secs = st->is_HeardSecs;
+				i->tick_freq = st->is_TickFreq;
+				i->reads = st->is_Reads;
+				i->writes = st->is_Writes;
+				i->read_bytes = ((u64)st->is_ReadBytes[0] << 32) | st->is_ReadBytes[1];
+				i->write_bytes = ((u64)st->is_WriteBytes[0] << 32) | st->is_WriteBytes[1];
+				i->read_ticks = ((u64)st->is_ReadTicks[0] << 32) | st->is_ReadTicks[1];
+				i->write_ticks = ((u64)st->is_WriteTicks[0] << 32) | st->is_WriteTicks[1];
+				i->max_ticks = st->is_MaxTicks;
+			}
 		}
 		CloseDevice((struct IORequest *)io);
 	}
 	plat_free(st);
 	if (io) DeleteIORequest((struct IORequest *)io);
 	if (port) DeleteMsgPort(port);
+	return ok;
+}
+
+/* ----------------------------------------------------------------- timer */
+
+static struct MsgPort *tick_port;
+static struct timerequest *tick_req;
+static int tick_open, tick_sent;
+
+u32 plat_timer_start(void)
+{
+	tick_port = CreateMsgPort();
+	tick_req = tick_port ? (struct timerequest *)CreateIORequest(tick_port, sizeof(*tick_req)) : NULL;
+	if (!tick_req || OpenDevice((CONST_STRPTR)"timer.device", UNIT_VBLANK, (struct IORequest *)tick_req, 0)) {
+		plat_timer_stop();
+		return 0;
+	}
+	tick_open = 1;
+	return 1UL << tick_port->mp_SigBit;
+}
+
+static void tick_cancel(void)
+{
+	if (!tick_sent) return;
+	AbortIO((struct IORequest *)tick_req);
+	WaitIO((struct IORequest *)tick_req);
+	tick_sent = 0;
+}
+
+void plat_timer_again(u32 seconds)
+{
+	if (!tick_open) return;
+	tick_cancel();
+	SetSignal(0, 1UL << tick_port->mp_SigBit);
+	tick_req->tr_node.io_Command = TR_ADDREQUEST;
+	tick_req->tr_time.tv_secs = seconds;
+	tick_req->tr_time.tv_micro = 0;
+	SendIO((struct IORequest *)tick_req);
+	tick_sent = 1;
+}
+
+void plat_timer_stop(void)
+{
+	tick_cancel();
+	if (tick_open) CloseDevice((struct IORequest *)tick_req);
+	if (tick_req) DeleteIORequest((struct IORequest *)tick_req);
+	if (tick_port) DeleteMsgPort(tick_port);
+	tick_open = 0;
+	tick_req = NULL;
+	tick_port = NULL;
 }

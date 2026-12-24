@@ -30,13 +30,21 @@ yet on real Amiga hardware.
    partitioned first: use AmiPart or HDToolBox on `iscsi.device`, the unit
    number shown in the list, then **Mount**.
 
+The unit list shows whether each disk is `online` (connected), `offline`
+(nobody uses it, so there is no connection) or `lost` (in use, but the
+connection is down). **Info** tells more about the selected unit: how long
+it has been connected, reconnects, how much was read and written and how
+fast, the speed right now, response time and errors. Its **Speed test**
+only reads.
+
 Partitions mount with the names from their RDB. A name that is already in
 use (say a local DH0:) gets `_1`. Filesystems that the Amiga lacks (PFS3,
 SFS) are loaded from the disk's RDB, as at boot.
 
 ### At startup
 
-Mark a unit **At startup** (or tick *Mount at startup* before adding it),
+Select a unit and tick **At startup** (or tick *Mount at startup* before
+adding it; remove the tick to stop mounting it),
 then drag `iSCSIStartup` (program and icon) into the `WBStartup` drawer.
 
 iSCSIStartup is a commodity. It waits quietly until TCP/IP is running and
@@ -56,6 +64,7 @@ trying until the NAS answers; without it there is one attempt:
     iSCSIMount ADD HOST=<nas> TARGET=<iqn> [LUN=0] [USER=u SECRET=s] [AUTO]
     iSCSIMount MOUNT=<unit> | UNMOUNT=<unit> | REMOVE=<unit>
     iSCSIMount MOUNTALL [WAIT] | LIST | INITIATOR=<iqn>
+    iSCSIMount INFO=<unit> [SPEED]
 
 ## Dropped connections
 

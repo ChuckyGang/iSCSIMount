@@ -81,7 +81,7 @@ MSG_ROW_UNIT
   [unit %d]
 ;
 MSG_ROW_STARTUP
-  [at startup]
+  [startup]
 ;
 MSG_NOT_MOUNTED
 -
@@ -159,7 +159,7 @@ MSG_CLI_REMOVED
 Unit %u removed.\n
 ;
 MSG_CLI_USAGE
-Usage: iSCSIMount DISCOVER=<nas> | ADD HOST=<nas> TARGET=<iqn> [LUN=n] [AUTO] | MOUNT=<unit> | UNMOUNT=<unit> | REMOVE=<unit> | MOUNTALL [WAIT] | LIST | INITIATOR=<iqn>
+Usage: iSCSIMount DISCOVER=<nas> | ADD HOST=<nas> TARGET=<iqn> [LUN=n] [AUTO] | MOUNT=<unit> | UNMOUNT=<unit> | REMOVE=<unit> | MOUNTALL [WAIT] | LIST | INFO=<unit> [SPEED] | INITIATOR=<iqn>
 ;
 ;--------------------------------------------------------------------------
 ; iSCSIStartup (the commodity for WBStartup)
@@ -184,4 +184,66 @@ MSG_CX_PAUSED
 ;
 MSG_CX_BUTTONS
 Try now|OK
+;
+;--------------------------------------------------------------------------
+; state and Info window
+;--------------------------------------------------------------------------
+; the three states in the unit list: at most 7 characters
+MSG_LINK_OFF
+offline
+;
+MSG_LINK_ON
+online
+;
+MSG_LINK_LOST
+lost
+;
+MSG_BTN_INFO
+Info
+;
+; %u = unit number
+MSG_INFO_TITLE
+Unit %u
+;
+MSG_TI_NAS
+NAS
+;
+MSG_TI_TARGET
+Target
+;
+MSG_TI_DISK
+Disk
+;
+MSG_TI_VOLUMES
+Mounted as
+;
+MSG_TI_STATE
+State
+;
+MSG_TI_READ
+Read
+;
+MSG_TI_WRITTEN
+Written
+;
+MSG_TI_NOW
+Right now
+;
+MSG_TI_RESPONSE
+Response
+;
+MSG_TI_ERRORS
+Errors
+;
+MSG_BTN_SPEED
+Speed test
+;
+MSG_SPEED_RUNNING
+Testing, this takes a few seconds (nothing is written)...
+;
+MSG_BTN_CLOSE
+Close
+;
+MSG_STARTUP_OFF
+Will not be mounted at startup any more.
 ;

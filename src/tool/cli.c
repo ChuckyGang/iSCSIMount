@@ -7,6 +7,7 @@
  *                               after the TCP/IP stack is up); with WAIT it keeps
  *                               trying until the NAS answers (Ctrl-C stops)
  *   iSCSIMount LIST             configured units
+ *   iSCSIMount INFO=<unit> [SPEED]   connection, traffic; SPEED runs a read test
  *   iSCSIMount INITIATOR=<iqn>  set this Amiga's iSCSI name
  */
 #ifdef ISCSI_HOST
@@ -29,9 +30,9 @@ typedef LONG SIPTR;
 #endif
 
 #define TEMPLATE "DISCOVER/K,HOST/K,PORT/K,TARGET/K,LUN/K,USER/K,SECRET/K,ADD/S,AUTO/S," \
-                 "MOUNT/K,UNMOUNT/K,REMOVE/K,MOUNTALL/S,LIST/S,INITIATOR/K,WAIT/S"
+                 "MOUNT/K,UNMOUNT/K,REMOVE/K,MOUNTALL/S,LIST/S,INITIATOR/K,WAIT/S,INFO/K,SPEED/S"
 enum { A_DISCOVER, A_HOST, A_PORT, A_TARGET, A_LUN, A_USER, A_SECRET, A_ADD, A_AUTO,
-       A_MOUNT, A_UNMOUNT, A_REMOVE, A_MOUNTALL, A_LIST, A_INITIATOR, A_WAIT, A_COUNT };
+       A_MOUNT, A_UNMOUNT, A_REMOVE, A_MOUNTALL, A_LIST, A_INITIATOR, A_WAIT, A_INFO, A_SPEED, A_COUNT };
 
 static void out(const char *fmt, ...)
 {
@@ -106,6 +107,31 @@ static int do_discover(SIPTR *a)
 	return RETURN_OK;
 }
 
+static LONG do_info(u32 unit, int speed)
+{
+	static const LONG labels[TI_LINES] = { MSG_TI_NAS, MSG_TI_TARGET, MSG_TI_DISK, MSG_TI_VOLUMES, MSG_TI_STATE,
+		MSG_TI_READ, MSG_TI_WRITTEN, MSG_TI_NOW, MSG_TI_RESPONSE, MSG_TI_ERRORS };
+	tool_info *t = (tool_info *)plat_alloc(sizeof(*t));
+	char msg[300];
+	LONG rc = RETURN_ERROR;
+	int i;
+	if (!t) return RETURN_FAIL;
+	if (!tool_unit_info(unit, t, 1, msg, sizeof(msg))) {
+		for (i = 0; i < TI_LINES; i++)
+			if (i != TI_NOW) out("%-12s%s\n", GS(labels[i]), t->text[i]);
+		rc = RETURN_OK;
+		if (speed) {
+			out("%s\n", GS(MSG_SPEED_RUNNING));
+			if (tool_speed_test(unit, msg, sizeof(msg))) rc = RETURN_ERROR;
+			out("%s\n", msg);
+		}
+	} else {
+		out("%s\n", msg);
+	}
+	plat_free(t);
+	return rc;
+}
+
 static int do_list(void)
 {
 	tool_unit *u = (tool_unit *)plat_alloc(sizeof(tool_unit) * TOOL_MAX_UNITS);
@@ -124,7 +150,7 @@ static int do_list(void)
 		out("%u: %s:%u %s LUN %u%s", u[i].unit, u[i].cfg.host, u[i].cfg.port, u[i].cfg.target,
 		    u[i].cfg.lun, u[i].cfg.automount ? " MOUNT=YES" : "");
 		if (u[i].mounted) out(GS(MSG_CLI_MOUNTED_AS), u[i].names);
-		if (u[i].state[0]) out(" (%s)", u[i].state);
+		if (u[i].link) out(" (%s)", GS(u[i].link == TOOL_LINK_ON ? MSG_LINK_ON : MSG_LINK_LOST));
 		out("\n");
 	}
 	plat_free(u);
@@ -184,6 +210,9 @@ LONG cli_run(void)
 	} else if (a[A_MOUNTALL]) {
 		if (a[A_WAIT]) rc = do_mount_wait();
 		else if (tool_mount_all(progress, NULL)) rc = RETURN_WARN;
+	} else if (a[A_INFO]) {
+		if (num(a, A_INFO, 0, &v)) { rc = RETURN_ERROR; goto done; }
+		rc = do_info(v, a[A_SPEED] != 0);
 	} else if (a[A_LIST]) {
 		rc = do_list();
 	} else {

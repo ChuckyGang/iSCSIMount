@@ -25,8 +25,10 @@
 #include <dos/dostags.h>
 #include <devices/trackdisk.h>
 #include <devices/scsidisk.h>
+#include <devices/timer.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include <proto/timer.h>
 
 #include "isc_conf.h"
 #include "isc_scsi.h"
@@ -36,6 +38,8 @@
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
+struct Device *TimerBase;           /* for ReadEClock only */
+static struct timerequest TimerReq;
 
 extern char DevName[];
 extern char DevIdString[];
@@ -63,6 +67,8 @@ struct IscUnit {
 	ULONG changecount;
 	struct Interrupt *remove_int;
 	ULONG errors;
+	struct IoStat { ULONG ops; u64 bytes, ticks; } rd, wr;
+	ULONG maxticks;
 
 	isc_amiga_ctx net;
 	isc_config cfg;
@@ -128,23 +134,49 @@ static LONG map_error(struct IscUnit *u, int rc)
 	return HFERR_SelTimeout;   /* target unreachable and retries used up */
 }
 
+/* E clock now, 0 without timer.device; *freq = ticks per second. */
+static u64 eclock(ULONG *freq)
+{
+	struct EClockVal ev;
+	*freq = 0;
+	if (!TimerBase) return 0;
+	*freq = ReadEClock(&ev);
+	return ((u64)ev.ev_hi << 32) | ev.ev_lo;
+}
+
+static void count_io(struct IscUnit *u, struct IoStat *st, ULONG len, u64 ticks)
+{
+	Forbid();                        /* fill_status must see whole values */
+	st->ops++;
+	st->bytes += len;
+	st->ticks += ticks;
+	if (ticks > u->maxticks) u->maxticks = ticks >> 32 ? 0xFFFFFFFFu : (ULONG)ticks;
+	Permit();
+}
+
 static void do_rw(struct IscUnit *u, struct IOStdReq *io, int write, int is64)
 {
 	u64 off = io->io_Offset;
 	ULONG len = io->io_Length, mask = u->disk.block_size - 1;
 	int rc;
+	u64 t0;
+	ULONG freq;
 
 	if (is64) off |= (u64)io->io_Actual << 32;
 	io->io_Actual = 0;
 	if ((off & mask) || (len & mask)) { io->io_Error = IOERR_BADLENGTH; return; }
 	if (!len) return;
 	if (write && u->disk.write_protected) { io->io_Error = TDERR_WriteProt; return; }
+	t0 = eclock(&freq);
 	if (write)
 		rc = isc_write(&u->s, &u->disk, off >> u->shift, len >> u->shift, (const u8 *)io->io_Data);
 	else
 		rc = isc_read(&u->s, &u->disk, off >> u->shift, len >> u->shift, (u8 *)io->io_Data);
 	io->io_Error = map_error(u, rc);
-	if (!io->io_Error) io->io_Actual = len;
+	if (!io->io_Error) {
+		io->io_Actual = len;
+		count_io(u, write ? &u->wr : &u->rd, len, eclock(&freq) - t0);
+	}
 }
 
 static void do_scsi(struct IscUnit *u, struct IOStdReq *io)
@@ -383,9 +415,11 @@ struct Device *DevInitImpl(struct Device *dev, BPTR seglist, struct ExecBase *sy
 	dev->dd_Library.lib_Node.ln_Name = DevName;
 	dev->dd_Library.lib_Flags = LIBF_SUMUSED | LIBF_CHANGED;
 	dev->dd_Library.lib_Version = 1;
-	dev->dd_Library.lib_Revision = 0;
+	dev->dd_Library.lib_Revision = 1;
 	dev->dd_Library.lib_IdString = DevIdString;
 	InitSemaphore(&UnitLock);
+	if (!OpenDevice((STRPTR)"timer.device", UNIT_MICROHZ, (struct IORequest *)&TimerReq, 0))
+		TimerBase = TimerReq.tr_node.io_Device;
 	return dev;
 }
 
@@ -461,15 +495,13 @@ static void stop_unit(struct IscUnit *u)
 void DevOpenImpl(struct Device *dev, ULONG unitnum, struct IORequest *io, ULONG flags)
 {
 	struct IscUnit *u;
-	(void)flags;
-
 	io->io_Error = IOERR_OPENFAIL;
 	dev->dd_Library.lib_OpenCnt++;          /* no expunge while we wait */
 
 	ObtainSemaphore(&UnitLock);
 	for (u = Units; u; u = u->next)
 		if (u->num == unitnum) break;
-	if (!u) u = start_unit(unitnum);
+	if (!u && !(flags & ISCSIF_PEEK)) u = start_unit(unitnum);
 	if (u) {
 		u->u.unit_OpenCnt++;
 		io->io_Unit = &u->u;
@@ -492,6 +524,7 @@ BPTR DevExpungeImpl(struct Device *dev)
 	}
 	seg = DevSegList;
 	Remove(&dev->dd_Library.lib_Node);
+	if (TimerBase) CloseDevice((struct IORequest *)&TimerReq);
 	CloseLibrary((struct Library *)DOSBase);
 	FreeMem((UBYTE *)dev - dev->dd_Library.lib_NegSize,
 	        dev->dd_Library.lib_NegSize + dev->dd_Library.lib_PosSize);
@@ -544,12 +577,15 @@ static void fill_geometry(struct IscUnit *u, struct DriveGeometry *g)
 	g->dg_Flags = u->disk.removable ? DGF_REMOVABLE : 0;
 }
 
-static void fill_status(struct IscUnit *u, struct IscsiStatus *st)
+static void put64(ULONG *d, u64 v) { d[0] = (ULONG)(v >> 32); d[1] = (ULONG)v; }
+
+static void fill_status(struct IscUnit *u, struct IscsiStatus *st, ULONG now, ULONG freq)
 {
 	memset(st, 0, sizeof(*st));
 	st->is_Version = ISCSI_STATUS_VERSION;
 	st->is_Connected = u->s.up;
-	st->is_Reconnects = u->s.reconnects;
+	/* counts idle connections that were closed and came back, too */
+	st->is_Reconnects = u->s.logins ? u->s.logins - 1 : 0;
 	st->is_Errors = u->errors;
 	st->is_BlockSize = u->disk.block_size;
 	st->is_BlocksHi = (ULONG)(u->disk.blocks >> 32);
@@ -563,6 +599,16 @@ static void fill_status(struct IscUnit *u, struct IscsiStatus *st)
 	isc_strlcpy(st->is_Product, u->disk.product, sizeof(st->is_Product));
 	isc_strlcpy(st->is_Revision, u->disk.revision, sizeof(st->is_Revision));
 	isc_strlcpy(st->is_LastError, u->lasterr, sizeof(st->is_LastError));
+	st->is_ConnectedSecs = u->s.up ? (now - u->s.login_ms) / 1000 : 0;
+	st->is_HeardSecs = (now - u->s.heard_ms) / 1000;
+	st->is_TickFreq = freq;
+	st->is_Reads = u->rd.ops;
+	st->is_Writes = u->wr.ops;
+	put64(st->is_ReadBytes, u->rd.bytes);
+	put64(st->is_WriteBytes, u->wr.bytes);
+	put64(st->is_ReadTicks, u->rd.ticks);
+	put64(st->is_WriteTicks, u->wr.ticks);
+	st->is_MaxTicks = u->maxticks;
 }
 
 void DevBeginIOImpl(struct Device *dev, struct IOStdReq *io)
@@ -623,12 +669,22 @@ void DevBeginIOImpl(struct Device *dev, struct IOStdReq *io)
 	}
 
 	case ISCSICMD_STATUS:
-		if (!io->io_Data || io->io_Length < sizeof(struct IscsiStatus)) { io->io_Error = IOERR_BADLENGTH; break; }
+	{
+		struct IscsiStatus *st;
+		ULONG n = io->io_Length < sizeof(*st) ? io->io_Length : sizeof(*st), now, freq;
+		if (!io->io_Data || n < ISCSI_STATUS_V1_SIZE) { io->io_Error = IOERR_BADLENGTH; break; }
+		st = (struct IscsiStatus *)AllocVec(sizeof(*st), MEMF_PUBLIC);
+		if (!st) { io->io_Error = IOERR_OPENFAIL; break; }
+		now = amiga_io.now_ms(&u->net);
+		eclock(&freq);
 		Forbid();
-		fill_status(u, (struct IscsiStatus *)io->io_Data);
+		fill_status(u, st, now, freq);
 		Permit();
-		io->io_Actual = sizeof(struct IscsiStatus);
+		memcpy(io->io_Data, st, n);
+		FreeVec(st);
+		io->io_Actual = n;
 		break;
+	}
 
 	case TD_CHANGENUM:   io->io_Actual = u->changecount; break;
 	case TD_CHANGESTATE: io->io_Actual = 0; break;              /* always "disk present" */

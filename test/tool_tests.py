@@ -222,6 +222,35 @@ def t_wait_refused(e):
         t.stop()
 
 
+def t_info(e):
+    """INFO: state and numbers (the counters are made up by plat_host.c), SPEED."""
+    t = Target("--image", e.image("rdb"), "--target", "iqn.2026-12.test:i")
+    try:
+        e.run("ADD", *H, "TARGET=iqn.2026-12.test:i")
+        out = e.run("INFO=0")
+        expect("Not in use, no connection. The NAS answers." in out and "not mounted" in out, "unused unit", out)
+        e.run("MOUNT=0")
+        out = e.run("INFO=0", "SPEED")
+        for want in ("Mounted as  DH0: DH1:", "PYTGT TESTDISK 1.0, 64.0 MB, 512 byte blocks",
+                     "Connected 1 h 2 min, 2 reconnects, NAS heard 4 s ago",
+                     "6144 MB in 1000 requests, 6.1 MB/s while busy",
+                     "1024 KB in 10 requests, 512 KB/s while busy",
+                     "992.0 ms per request on average, slowest 249.9 ms"):
+            expect(want in out, "info has: " + want, out)
+        expect(re.search(r"Reads \d+\.?\d* [KM]B/s in a row; single blocks take \d+\.\d ms each", out), "speed", out)
+        expect("(online)" in e.run("LIST"), "list says online")
+        e.env["ISCSI_FAKE_LOST"] = "1"
+        out = e.run("INFO=0")
+        expect("Connection lost, comes back when used. The NAS answers." in out, "lost", out)
+        expect("(lost)" in e.run("LIST"), "list says lost")
+        e.run("INFO=7", rc=10)
+    finally:
+        t.stop()
+    e.run("UNMOUNT=0")
+    out = e.run("INFO=0")
+    expect("The NAS does not answer!" in out, "NAS off", out)
+
+
 def t_no_portal(e):
     out = e.run("DISCOVER=127.0.0.1", "PORT=3299", rc=10)
     expect(out.strip() != "", "error text when nothing listens", out)
@@ -242,7 +271,9 @@ def t_window(e):
             # 1 = portal field, 2 = port field, 4 = Find disks (gui.c GID_*)
             # 2 = port, 1 = NAS field (Return = Find), 6 = disk list, 8 = Use and mount
             f.write("gadid 2\n" + "key 127\n" * 6 + "key 8\n" * 6 + f"type {PORT}\nkey 9\n"
-                    "gadid 1\ntype 127.0.0.1\nenter\nlvrow 6 0\ngadid 8\nquit\n")
+                    "gadid 1\ntype 127.0.0.1\nenter\nlvrow 6 0\ngadid 8\n"
+                    "gadid 17\ngadid 18\nshot " + os.path.join(e.d, "info.ppm") + "\ngadid 19\n"
+                    "shot " + os.path.join(e.d, "main.ppm") + "\nquit\n")
         env = dict(e.env, ISCSI_GUI_HEADLESS="1", ISCSI_GUI_SCRIPT=script)
         p = subprocess.run([GUI], env=env, capture_output=True, text=True, timeout=60)
         expect(p.returncode == 0, "window ran", p.stdout + p.stderr)
@@ -253,7 +284,36 @@ def t_window(e):
         t.stop()
 
 
-TESTS = [t_rdb_pfs, t_bare_and_empty, t_chap, t_acl, t_mountall, t_wait, t_wait_refused, t_no_portal, t_window]
+def t_window_startup(e):
+    """Select a unit: the At startup box shows its setting; click = change it."""
+    if not os.path.exists(GUI):
+        print("  (skipped: no host/iscsimount-gui, make -C host gui)")
+        return
+    t = Target("--image", e.image("rdb"), "--target", "iqn.2026-12.nas:s0", "--target", "iqn.2026-12.nas:s1")
+    try:
+        e.run("ADD", *H, "TARGET=iqn.2026-12.nas:s0", "AUTO")
+        e.run("ADD", *H, "TARGET=iqn.2026-12.nas:s1")
+
+        def gui(*lines):
+            script = os.path.join(e.d, "script")
+            with open(script, "w") as f:
+                f.write("\n".join(lines) + "\nquit\n")
+            p = subprocess.run([GUI], env=dict(e.env, ISCSI_GUI_HEADLESS="1", ISCSI_GUI_SCRIPT=script),
+                               capture_output=True, text=True, timeout=60)
+            expect(p.returncode == 0, "window ran", p.stdout + p.stderr)
+            return [("MOUNT=YES" in l) for l in e.conf().splitlines() if l.startswith("UNIT=")]
+        expect(gui("lvrow 9 0", "lvrow 9 1") == [True, False], "selecting changes nothing", e.conf())
+        expect(gui("lvrow 9 0", "gadid 12") == [False, False], "unit 0 off", e.conf())
+        expect(gui("lvrow 9 1", "gadid 12") == [False, True], "unit 1 on", e.conf())
+        expect(gui("lvrow 9 1", "gadid 12", "gadid 12") == [False, True], "off and on again", e.conf())
+        # Use and mount on a disk that is marked already keeps the mark
+        expect(gui("gadid 3", "lvrow 6 1", "gadid 8") == [False, True], "mark survives Use and mount", e.conf())
+        expect("1 DH0" in e.mounts(), "and it is mounted", e.mounts())
+    finally:
+        t.stop()
+
+
+TESTS = [t_rdb_pfs, t_bare_and_empty, t_chap, t_acl, t_mountall, t_wait, t_wait_refused, t_info, t_no_portal, t_window, t_window_startup]
 
 
 def main():

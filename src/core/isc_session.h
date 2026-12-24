@@ -86,7 +86,10 @@ typedef struct isc_session {
 	u8  *scratch;         /* text/sense/discard buffer from the caller */
 	u32  scratch_size;
 
-	u32  reconnects;      /* statistics */
+	u32  reconnects;      /* statistics: lost during a command and restored */
+	u32  logins;          /* successful logins */
+	u32  login_ms;        /* io->now_ms at the last login ... */
+	u32  heard_ms;        /* ... and at the last sign of life from the target */
 	char err[160];        /* last error, human readable */
 } isc_session;
 

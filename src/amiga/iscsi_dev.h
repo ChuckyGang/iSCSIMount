@@ -10,7 +10,11 @@
 /* Private: io_Data -> struct IscsiStatus, io_Length = sizeof. Quick. */
 #define ISCSICMD_STATUS 0x2001
 
-#define ISCSI_STATUS_VERSION 1
+#define ISCSI_STATUS_VERSION 2
+
+/* OpenDevice flag: only if the unit is running already, never log in.
+ * Devices before 1.1 do not know it (check lib_Revision). */
+#define ISCSIF_PEEK 0x80000000UL
 
 struct IscsiStatus {
 	ULONG is_Version;        /* ISCSI_STATUS_VERSION */
@@ -30,7 +34,18 @@ struct IscsiStatus {
 	char  is_Revision[5];
 	char  is_pad;
 	char  is_LastError[160];
+	/* Version 2. A version 1 caller passes the shorter io_Length and gets
+	 * the fields above. 64-bit values are high, low. Ticks are E clock
+	 * ticks spent on requests that worked, 0 without timer.device. */
+	ULONG is_ConnectedSecs;  /* age of this session */
+	ULONG is_HeardSecs;      /* since the target last sent something */
+	ULONG is_TickFreq;       /* E clock ticks per second */
+	ULONG is_Reads, is_Writes;
+	ULONG is_ReadBytes[2], is_WriteBytes[2];
+	ULONG is_ReadTicks[2], is_WriteTicks[2];
+	ULONG is_MaxTicks;       /* slowest request */
 };
+#define ISCSI_STATUS_V1_SIZE ((ULONG)&((struct IscsiStatus *)0)->is_ConnectedSecs)
 
 /* TD64 / NSD command numbers (devices/newstyle.h is not in every SDK). */
 #ifndef TD_READ64

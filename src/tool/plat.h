@@ -36,8 +36,29 @@ int   plat_mount(u32 unit, const rdb_info *rdb, const rdb_part *p, char *name, u
 int   plat_mounted(u32 unit, char *names, u32 size);
 /* Unmount every DOS device on unit. */
 int   plat_unmount(u32 unit, char *err, u32 errsz);
-/* Short connection state of a unit that is in use ("", if unknown). */
-void  plat_unit_state(u32 unit, char *out, u32 size);
+/* What iscsi.device knows about a unit somebody has open. Returns 0 and
+ * leaves *i alone when the unit is not running; never logs in. */
+typedef struct plat_info {
+	int  connected;
+	u32  reconnects, errors;
+	char vendor[9], product[17], revision[5];
+	u32  block_size;
+	u64  blocks;
+	int  write_protected;
+	char last_error[160];
+	int  stats;              /* the rest is valid (iscsi.device 1.1) */
+	u32  connected_secs, heard_secs;
+	u32  tick_freq;
+	u32  reads, writes;
+	u64  read_bytes, write_bytes, read_ticks, write_ticks;
+	u32  max_ticks;
+} plat_info;
+int   plat_unit_info(u32 unit, plat_info *i);
+
+/* A signal every so many seconds, for the window. 0 = not available. */
+u32   plat_timer_start(void);
+void  plat_timer_again(u32 seconds);
+void  plat_timer_stop(void);
 
 void *plat_alloc(u32 size);       /* zeroed */
 void  plat_free(void *p);

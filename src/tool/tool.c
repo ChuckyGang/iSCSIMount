@@ -310,7 +310,7 @@ int tool_units(tool_unit *out, int max, int *count, char *err, u32 errsz)
 	plat_free(t);
 	for (i = 0; i < c.n; i++) {
 		out[i].mounted = plat_mounted(out[i].unit, out[i].names, sizeof(out[i].names));
-		if (out[i].mounted) plat_unit_state(out[i].unit, out[i].state, sizeof(out[i].state));
+		out[i].link = tool_link(out[i].unit);
 	}
 	*count = c.n;
 	return 0;
@@ -576,6 +576,191 @@ static int portal_answers(const char *host, u32 port)
 	rc = io->connect(net, host, port, AUTO_CONNECT_MS, &sock);
 	if (rc == ISC_OK) io->close(net, sock);
 	plat_net_free(net);
+	return rc;
+}
+
+/* ------------------------------------------------- state and performance */
+
+int tool_link(u32 unit)
+{
+	plat_info i;
+	if (!plat_unit_info(unit, &i)) return TOOL_LINK_OFF;
+	return i.connected ? TOOL_LINK_ON : TOOL_LINK_LOST;
+}
+
+/* 32 x 32 -> 64 bits from 16-bit halves: a plain 64-bit multiplication
+ * would call a library function we do not link. */
+static u64 mul64(u32 a, u32 b)
+{
+	u32 al = a & 0xFFFF, ah = a >> 16, bl = b & 0xFFFF, bh = b >> 16;
+	return ((u64)(ah * bh) << 32) + ((u64)(ah * bl) << 16) + ((u64)(al * bh) << 16) + al * bl;
+}
+
+/* a * b / c for 32-bit results, by bits: there is no 64-bit division here. */
+static u32 muldiv(u64 a, u32 b, u64 c)
+{
+	u64 r = 0, q = 0;
+	int i;
+	if (!c) return 0;
+	while (a >> 31) { a >>= 1; c >>= 1; }
+	if (!c) return 0xFFFFFFFFu;
+	a = mul64((u32)a, b);
+	for (i = 63; i >= 0; i--) {
+		r = (r << 1) | ((a >> i) & 1);
+		if (r >= c) { r -= c; q |= (u64)1 << i; }
+	}
+	return q >> 32 ? 0xFFFFFFFFu : (u32)q;
+}
+
+/* KB per second as "850 KB/s" / "2.3 MB/s" */
+static void speed_text(u32 kbs, char *out, u32 size)
+{
+	if (kbs < 1024) isc_snprintf(out, size, "%u KB/s", kbs);
+	else isc_snprintf(out, size, "%u.%u MB/s", kbs >> 10, ((kbs & 1023) * 10) >> 10);
+}
+
+/* Tenths of a millisecond as "1.9 ms" */
+static void ms_text(u32 t, char *out, u32 size)
+{
+	isc_snprintf(out, size, "%u.%u ms", t / 10, t % 10);
+}
+
+static void io_text(u32 ops, u64 bytes, u64 ticks, u32 freq, char *out, u32 size)
+{
+	char amount[24], sp[24];
+	tool_size_text(bytes >> 9, 512, amount, sizeof(amount));
+	isc_snprintf(out, size, "%s in %u requests", amount, ops);
+	if (ops && ticks && freq) {
+		speed_text(muldiv(bytes >> 10, freq, ticks), sp, sizeof(sp));
+		isc_strlcat(out, ", ", size);
+		isc_strlcat(out, sp, size);
+		isc_strlcat(out, " while busy", size);
+	}
+}
+
+static void ago_text(u32 s, char *out, u32 size)
+{
+	if (s >= 3600) isc_snprintf(out, size, "%u h %u min", s / 3600, s / 60 % 60);
+	else if (s >= 60) isc_snprintf(out, size, "%u min", s / 60);
+	else isc_snprintf(out, size, "%u s", s);
+}
+
+int tool_unit_info(u32 unit, tool_info *t, int probe, char *err, u32 errsz)
+{
+	const u32 W = sizeof(t->text[0]);
+	isc_config *cfg = (isc_config *)plat_alloc(sizeof(*cfg));
+	plat_info *p = (plat_info *)plat_alloc(sizeof(*p));
+	char a[32], b[32], names[80];
+	const char *nas = "";
+	int i, rc = -1, open;
+
+	if (!cfg || !p) { isc_strlcpy(err, "out of memory", errsz); goto out; }
+	if (get_unit_cfg(unit, cfg, err, errsz)) goto out;
+	for (i = 0; i < TI_LINES; i++) isc_strlcpy(t->text[i], "-", W);
+	isc_snprintf(t->text[TI_NAS], W, "%s, port %u", cfg->host, cfg->port);
+	isc_snprintf(t->text[TI_TARGET], W, "%s, LUN %u", cfg->target, cfg->lun);
+	if (plat_mounted(unit, names, sizeof(names))) isc_strlcpy(t->text[TI_VOLUMES], names, W);
+	else isc_strlcpy(t->text[TI_VOLUMES], "not mounted", W);
+	if (probe) t->nas = portal_answers(cfg->host, cfg->port) == ISC_OK ? 1 : 2;
+	if (t->nas) nas = t->nas == 1 ? ". The NAS answers." : ". The NAS does not answer!";
+	open = plat_unit_info(unit, p);
+	t->link = !open ? TOOL_LINK_OFF : p->connected ? TOOL_LINK_ON : TOOL_LINK_LOST;
+	rc = 0;
+	if (!open) {
+		isc_snprintf(t->text[TI_STATE], W, "Not in use, no connection%s", nas);
+		t->have_prev = 0;
+		goto out;
+	}
+
+	tool_size_text(p->blocks, p->block_size, a, sizeof(a));
+	isc_snprintf(t->text[TI_DISK], W, "%s %s %s, %s, %u byte blocks%s", p->vendor, p->product, p->revision, a,
+	             p->block_size, p->write_protected ? ", read only" : "");
+	if (!p->connected) {
+		isc_snprintf(t->text[TI_STATE], W, "Connection lost, comes back when used%s", nas);
+	} else if (!p->stats) {
+		isc_snprintf(t->text[TI_STATE], W, "Connected, %u reconnects", p->reconnects);
+		isc_strlcpy(t->text[TI_READ], "reboot to get the numbers (older iscsi.device in memory)", W);
+	} else {
+		ago_text(p->connected_secs, a, sizeof(a));
+		ago_text(p->heard_secs, b, sizeof(b));
+		isc_snprintf(t->text[TI_STATE], W, "Connected %s, %u reconnects, NAS heard %s ago", a,
+		             p->reconnects, b);
+	}
+	isc_snprintf(t->text[TI_ERRORS], W, "%u%s%s", p->errors, p->last_error[0] ? ", last message: " : "",
+	             p->last_error);
+	if (p->stats) {
+		u32 now = plat_io()->now_ms(NULL), ops = p->reads + p->writes;
+		io_text(p->reads, p->read_bytes, p->read_ticks, p->tick_freq, t->text[TI_READ], W);
+		io_text(p->writes, p->write_bytes, p->write_ticks, p->tick_freq, t->text[TI_WRITTEN], W);
+		if (t->have_prev && now - t->prev_ms >= 200) {
+			u32 ms = now - t->prev_ms;
+			speed_text(muldiv(p->read_bytes - t->prev_read, 1000, (u64)ms << 10), a, sizeof(a));
+			speed_text(muldiv(p->write_bytes - t->prev_write, 1000, (u64)ms << 10), b, sizeof(b));
+			isc_snprintf(t->text[TI_NOW], W, "reading %s, writing %s", a, b);
+		}
+		t->have_prev = 1;
+		t->prev_ms = now;
+		t->prev_read = p->read_bytes;
+		t->prev_write = p->write_bytes;
+		if (ops && p->tick_freq) {
+			ms_text(muldiv(p->read_ticks + p->write_ticks, 10000, mul64(ops, p->tick_freq)), a, sizeof(a));
+			ms_text(muldiv(p->max_ticks, 10000, p->tick_freq), b, sizeof(b));
+			isc_snprintf(t->text[TI_RESPONSE], W, "%s per request on average, slowest %s", a, b);
+		}
+	}
+out:
+	plat_free(cfg);
+	plat_free(p);
+	return rc;
+}
+
+#define SPEED_CHUNK 65536u
+#define SPEED_BYTES (32u << 20)
+#define SPEED_MS    5000u
+
+int tool_speed_test(u32 unit, char *msg, u32 msgsz)
+{
+	char err[160], sp[24], lat[24];
+	u32 bs, per, lba, t0, ms, bytes = 0, n, rnd = plat_random(), span;
+	u64 blocks;
+	u8 *buf;
+	int rc = -1;
+	void *h = plat_unit_open(unit, err, sizeof(err));
+	if (!h) { isc_snprintf(msg, msgsz, "Cannot open unit %u: %s", unit, err); return -1; }
+	plat_unit_geometry(h, &bs, &blocks);
+	per = SPEED_CHUNK / bs;
+	buf = (u8 *)plat_alloc(SPEED_CHUNK);
+	if (!buf || blocks < per) {
+		isc_strlcpy(msg, buf ? "The disk is too small for a speed test" : "out of memory", msgsz);
+		goto out;
+	}
+	t0 = plat_io()->now_ms(NULL);
+	for (lba = 0; bytes < SPEED_BYTES && (u64)lba + per <= blocks; lba += per) {
+		if (plat_unit_read(h, lba, per, buf)) goto failed;
+		bytes += SPEED_CHUNK;
+		if (plat_io()->now_ms(NULL) - t0 >= SPEED_MS) break;
+	}
+	ms = plat_io()->now_ms(NULL) - t0;
+	speed_text(muldiv(bytes >> 10, 1000, ms ? ms : 1), sp, sizeof(sp));
+
+	span = blocks >> 32 ? 0xFFFFFFFFu : (u32)blocks;
+	t0 = plat_io()->now_ms(NULL);
+	for (n = 0; n < 500; ) {
+		rnd = rnd * 1664525u + 1013904223u;
+		if (plat_unit_read(h, (u32)(mul64(rnd, span) >> 32), 1, buf)) goto failed;
+		n++;
+		if (plat_io()->now_ms(NULL) - t0 >= 2000) break;
+	}
+	ms = plat_io()->now_ms(NULL) - t0;
+	ms_text(ms * 10 / n, lat, sizeof(lat));
+	isc_snprintf(msg, msgsz, "Reads %s in a row; single blocks take %s each", sp, lat);
+	rc = 0;
+	goto out;
+failed:
+	isc_snprintf(msg, msgsz, "Unit %u: read error during the speed test", unit);
+out:
+	plat_free(buf);
+	plat_unit_close(h);
 	return rc;
 }
 
