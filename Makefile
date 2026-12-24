@@ -121,10 +121,10 @@ $(startup).elf: $(startup_objects)
 
 icon: $(program).info $(startup).info
 # DONOTWAIT: Workbench must not wait for a program in WBStartup to end.
-$(startup).info: support/icon.png support/make_icon.py
+$(startup).info: support/startup.png support/startup_sel.png support/make_icon.py
 	$(info Icon $@)
-	@python3 support/make_icon.py --tooltypes $@ DONOTWAIT
-$(program).info: support/icon.png support/make_icon.py
+	@python3 support/make_icon.py $@ --image startup --tooltypes DONOTWAIT
+$(program).info: support/icon.png support/icon_sel.png support/make_icon.py
 	$(info Icon $@)
 	@python3 support/make_icon.py $@
 
