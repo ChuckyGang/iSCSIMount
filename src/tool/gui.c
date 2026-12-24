@@ -325,6 +325,12 @@ static void find(struct Gui *g)
 	update_buttons(g);
 }
 
+static tool_unit *cur_unit(struct Gui *g)
+{
+	if (g->unitsel < 0 || g->unitsel >= g->nunits) return NULL;
+	return &g->units[g->unitsel];
+}
+
 static void use_and_mount(struct Gui *g)
 {
 	tool_lun *l;
@@ -350,12 +356,9 @@ static void use_and_mount(struct Gui *g)
 	fill_units(g);
 	select_unit(g, unit);
 	report(g, msg, r != 0);
-}
-
-static tool_unit *cur_unit(struct Gui *g)
-{
-	if (g->unitsel < 0 || g->unitsel >= g->nunits) return NULL;
-	return &g->units[g->unitsel];
+	if (!r && cur_unit(g) && cur_unit(g)->mounted && gad_checked(g->g_auto, g->win) &&
+	    !plat_startup_installed())
+		set_status(g, GS(MSG_STARTUP_HINT));
 }
 
 static void mount_sel(struct Gui *g, BOOL mount)
@@ -392,7 +395,7 @@ static void toggle_startup(struct Gui *g)
 	if (tool_set_automount(unit, on, err, sizeof(err))) { report(g, err, 1); return; }
 	fill_units(g);
 	select_unit(g, unit);
-	set_status(g, on ? GS(MSG_STARTUP_HINT) : "");
+	set_status(g, !on ? "" : plat_startup_installed() ? GS(MSG_STARTUP_ON) : GS(MSG_STARTUP_HINT));
 }
 
 static void remove_sel(struct Gui *g)

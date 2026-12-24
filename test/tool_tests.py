@@ -174,6 +174,54 @@ def t_mountall(e):
         t.stop()
 
 
+def t_wait(e):
+    """MOUNTALL WAIT (the logic of iSCSIStartup): the NAS comes up late."""
+    args = ["--image", e.image("rdb"), "--target", "iqn.2026-12.test:w1", "--target", "iqn.2026-12.test:w2",
+            "--target", "iqn.2026-12.test:w3"]
+    t = Target(*args)
+    try:
+        e.run("ADD", *H, "TARGET=iqn.2026-12.test:w1", "AUTO")
+        e.run("ADD", *H, "TARGET=iqn.2026-12.test:w2")
+        e.run("ADD", *H, "TARGET=iqn.2026-12.test:w3", "AUTO")
+    finally:
+        t.stop()
+    p = subprocess.Popen([TOOL, "MOUNTALL", "WAIT"], env=e.env, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    try:
+        time.sleep(4)
+        expect(p.poll() is None and e.mounts() == "", "waits while the NAS is off", e.mounts())
+        t = Target(*args)
+        try:
+            out, _ = p.communicate(timeout=20)
+        finally:
+            t.stop()
+    finally:
+        if p.poll() is None:
+            p.kill()
+    expect(p.returncode == 0 and out.count("Mounted ") == 2 and len(out.splitlines()) == 2,
+           "says nothing but the two mounts", out)
+    units = {l.split()[0] for l in e.mounts().splitlines()}
+    expect(units == {"0", "2"}, "only the marked units", e.mounts())
+    e.run("MOUNTALL", "WAIT")          # nothing left: ends at once
+
+
+def t_wait_refused(e):
+    """A NAS that answers but refuses: reported, tried again, Ctrl-C ends it."""
+    t = Target("--image", e.image("rdb"), "--target", "iqn.2026-12.test:r", "--acl", "iqn.2026-12.nu.thegang:other")
+    try:
+        e.run("ADD", *H, "TARGET=iqn.2026-12.test:r", "AUTO")
+        p = subprocess.Popen([TOOL, "MOUNTALL", "WAIT"], env=e.env, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True)
+        time.sleep(7)
+        expect(p.poll() is None, "still trying")
+        p.kill()
+        out, _ = p.communicate()
+        expect(out.count("Cannot open unit 0") == 1, "one message, no hammering of the NAS", out)
+        expect(e.mounts() == "", "nothing mounted", e.mounts())
+    finally:
+        t.stop()
+
+
 def t_no_portal(e):
     out = e.run("DISCOVER=127.0.0.1", "PORT=3299", rc=10)
     expect(out.strip() != "", "error text when nothing listens", out)
@@ -205,7 +253,7 @@ def t_window(e):
         t.stop()
 
 
-TESTS = [t_rdb_pfs, t_bare_and_empty, t_chap, t_acl, t_mountall, t_no_portal, t_window]
+TESTS = [t_rdb_pfs, t_bare_and_empty, t_chap, t_acl, t_mountall, t_wait, t_wait_refused, t_no_portal, t_window]
 
 
 def main():

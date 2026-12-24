@@ -25,6 +25,7 @@
 #include "version.h"
 #include "locale_support.h"
 
+/* Not used by the code: the Makefile tells the linker to keep it. */
 const char iscsimount_ver[] = ISCSIMOUNT_VERSTRING;
 
 struct ExecBase      *SysBase;
@@ -56,8 +57,6 @@ static LONG run_window(void)
 static LONG iscsimount_main(void)
 {
 	LONG rc;
-	volatile char keep = iscsimount_ver[0];
-	(void)keep;
 	LocaleOpen();
 	if (WBStartupMsg) {
 		rc = run_window();

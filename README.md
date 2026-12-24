@@ -37,16 +37,25 @@ SFS) are loaded from the disk's RDB, as at boot.
 ### At startup
 
 Mark a unit **At startup** (or tick *Mount at startup* before adding it),
-then put this in `S:User-Startup` *after* the line that starts TCP/IP:
+then drag `iSCSIStartup` (program and icon) into the `WBStartup` drawer.
 
-    iSCSIMount MOUNTALL
+iSCSIStartup is a commodity. It waits quietly until TCP/IP is running and
+the NAS answers, mounts the marked units, and quits. If the NAS is off it
+keeps looking, every 3 seconds at first and every 10 seconds after a few
+minutes, so the disks appear when you switch the NAS on. While it waits,
+Exchange can show what it is waiting for, pause it or remove it.
+
+Without Workbench, use the Shell command in a script instead. `WAIT` keeps
+trying until the NAS answers; without it there is one attempt:
+
+    Run >NIL: iSCSIMount MOUNTALL WAIT
 
 ### Shell
 
     iSCSIMount DISCOVER=<nas> [PORT=3260] [USER=u SECRET=s]
     iSCSIMount ADD HOST=<nas> TARGET=<iqn> [LUN=0] [USER=u SECRET=s] [AUTO]
     iSCSIMount MOUNT=<unit> | UNMOUNT=<unit> | REMOVE=<unit>
-    iSCSIMount MOUNTALL | LIST | INITIATOR=<iqn>
+    iSCSIMount MOUNTALL [WAIT] | LIST | INITIATOR=<iqn>
 
 ## Dropped connections
 
@@ -66,7 +75,7 @@ when iSCSIMount writes the file.
 
 ## Build
 
-    make            # out/iSCSIMount (+ .info), out/iscsi.device  (Bartman gcc)
+    make            # out/iSCSIMount, out/iSCSIStartup (+ .info), out/iscsi.device  (Bartman gcc)
     make test       # protocol tests on Linux against test/target.py
     make -C host gui && python3 test/tool_tests.py   # iSCSIMount on Linux
 

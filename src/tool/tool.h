@@ -58,6 +58,29 @@ int  tool_unmount(u32 unit, char *msg, u32 msgsz);
 /* Mount every unit with MOUNT=YES that is not mounted yet. */
 int  tool_mount_all(tool_progress cb, void *ud);
 
+/* Mount the MOUNT=YES units as soon as their NAS answers (iSCSIStartup and
+ * MOUNTALL WAIT). Every unit is mounted once: one that the user unmounts
+ * later is left alone. */
+typedef struct tool_auto_unit {
+	u32  unit;
+	char host[ISC_HOST_MAX];
+	u32  port;
+	int  waiting;            /* not dealt with yet */
+	int  hold;               /* steps to skip after a failed mount */
+	char err[200];           /* why the last mount failed, "" = NAS not reached */
+} tool_auto_unit;
+
+typedef struct tool_auto {
+	int n;
+	tool_auto_unit u[TOOL_MAX_UNITS];
+} tool_auto;
+
+/* Collect the units to mount. Returns how many, -1 = config error. */
+int  tool_auto_init(tool_auto *a, char *err, u32 errsz);
+/* One quiet round: try each NAS, mount what can be reached. cb hears only
+ * about mounts, failed ones included. Returns how many still wait. */
+int  tool_auto_step(tool_auto *a, tool_progress cb, void *ud);
+
 /* "1.2 GB" */
 void tool_size_text(u64 blocks, u32 bs, char *out, u32 size);
 

@@ -432,6 +432,17 @@ int tool_mount(u32 unit, char *msg, u32 msgsz)
 	 * the Amiga closing it now would end the session, and the first
 	 * handler would have to log in all over again. */
 
+	/* iSCSIStartup and the window can be at it at the same time: the other
+	 * one may have mounted the unit while we were logging in. */
+	if (!failed && plat_mounted(unit, names, sizeof(names))) {
+		isc_snprintf(msg, msgsz, "Unit %u is already mounted as %s", unit, names);
+		plat_unit_close(h);
+		for (i = 0; i < ri->nfs; i++) if (ri->fs[i].code) plat_free(ri->fs[i].code);
+		plat_free(ri);
+		plat_free(buf);
+		return 0;
+	}
+
 	if (!failed && ri->found) {
 		for (i = 0; i < ri->nparts; i++) {
 			rdb_part *p = &ri->parts[i];
@@ -526,4 +537,86 @@ int tool_mount_all(tool_progress cb, void *ud)
 	}
 	plat_free(u);
 	return bad ? -1 : 0;
+}
+
+/* ------------------------------------------------- mount when reachable */
+
+#define AUTO_CONNECT_MS 3000
+#define AUTO_HOLD       10       /* steps */
+
+int tool_auto_init(tool_auto *a, char *err, u32 errsz)
+{
+	tool_unit *u = (tool_unit *)plat_alloc(sizeof(tool_unit) * TOOL_MAX_UNITS);
+	int n = 0, i;
+	isc_memset(a, 0, sizeof(*a));
+	if (!u) { isc_strlcpy(err, "out of memory", errsz); return -1; }
+	if (tool_units(u, TOOL_MAX_UNITS, &n, err, errsz)) { plat_free(u); return -1; }
+	for (i = 0; i < n; i++) {
+		tool_auto_unit *w;
+		if (!u[i].cfg.automount || u[i].mounted) continue;
+		w = &a->u[a->n++];
+		w->unit = u[i].unit;
+		isc_strlcpy(w->host, u[i].cfg.host, sizeof(w->host));
+		w->port = u[i].cfg.port;
+		w->waiting = 1;
+	}
+	plat_free(u);
+	return a->n;
+}
+
+/* Does the NAS take connections? No TCP/IP stack counts as "no". */
+static int portal_answers(const char *host, u32 port)
+{
+	const isc_io *io = plat_io();
+	char err[80];
+	void *net = plat_net_new(err, sizeof(err));
+	long sock = -1;
+	int rc;
+	if (!net) return ISC_ERR_NET;
+	rc = io->connect(net, host, port, AUTO_CONNECT_MS, &sock);
+	if (rc == ISC_OK) io->close(net, sock);
+	plat_net_free(net);
+	return rc;
+}
+
+/* Still in the config, still marked and not mounted by somebody else? */
+static int auto_wanted(u32 unit)
+{
+	isc_config cfg;
+	char tmp[160];
+	if (get_unit_cfg(unit, &cfg, tmp, sizeof(tmp)) || !cfg.automount) return 0;
+	return !plat_mounted(unit, tmp, sizeof(tmp));
+}
+
+int tool_auto_step(tool_auto *a, tool_progress cb, void *ud)
+{
+	const tool_auto_unit *down = NULL;   /* NAS that did not answer this round */
+	int i, left = 0;
+	for (i = 0; i < a->n; i++) {
+		tool_auto_unit *w = &a->u[i];
+		if (!w->waiting) continue;
+		left++;
+		if (w->hold > 0) { w->hold--; continue; }
+		if (down && down->port == w->port && !isc_strcasecmp(down->host, w->host)) continue;
+		if (portal_answers(w->host, w->port) != ISC_OK) {
+			w->err[0] = 0;
+			down = w;
+			continue;
+		}
+		/* The config is read here and not every round: waiting must not
+		 * keep the disk busy. */
+		if (auto_wanted(w->unit)) {
+			char msg[300];
+			int r = tool_mount(w->unit, msg, sizeof(msg));
+			if (cb) cb(ud, msg);
+			if (r < 0) {
+				isc_strlcpy(w->err, msg, sizeof(w->err));
+				w->hold = AUTO_HOLD;
+				continue;
+			}
+		}
+		w->waiting = 0;
+		left--;
+	}
+	return left;
 }

@@ -225,3 +225,10 @@ u32 plat_random(void)
 }
 
 int plat_break(void) { return posix_abort_flag; }
+
+void plat_sleep(u32 seconds)
+{
+	while (seconds-- && !posix_abort_flag) sleep(1);
+}
+
+int plat_startup_installed(void) { return 1; }

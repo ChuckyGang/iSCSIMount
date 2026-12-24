@@ -47,9 +47,30 @@ u32 plat_random(void)
 	return v;
 }
 
+void plat_sleep(u32 seconds)
+{
+	u32 i;
+	for (i = 0; i < seconds * 5; i++) {
+		if (SetSignal(0, 0) & SIGBREAKF_CTRL_C) return;
+		Delay(10);
+	}
+}
+
+int plat_startup_installed(void)
+{
+	BPTR l = Lock((CONST_STRPTR)"SYS:WBStartup/iSCSIStartup", ACCESS_READ);
+	if (!l) return 0;
+	UnLock(l);
+	return 1;
+}
+
 int plat_break(void) { return (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) != 0; }
 
 /* --------------------------------------------------------------- network */
+
+/* Signals that break a network wait. iSCSIStartup adds its commodities port,
+ * so Exchange never has to wait for a connect to time out. */
+ULONG plat_abort_sigs = SIGBREAKF_CTRL_C;
 
 void *plat_net_new(char *err, u32 errsz)
 {
@@ -61,7 +82,7 @@ void *plat_net_new(char *err, u32 errsz)
 		plat_free(c);
 		return NULL;
 	}
-	c->abort_sigs = SIGBREAKF_CTRL_C;
+	c->abort_sigs = plat_abort_sigs;
 	return c;
 }
 

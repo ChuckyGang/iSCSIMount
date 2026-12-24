@@ -13,6 +13,7 @@ Colour mapping (Workbench 3.x default palette):
   3 = blue  (selection highlight — used for selected state background)
 
 Usage:  python3 support/make_icon.py [output_path]
+        python3 support/make_icon.py --tooltypes <output_path> [tooltype...]
         python3 support/make_icon.py --project <default tool> <output_path> [tooltype...]
 Output: out/iSCSIMount.info  (default), or the path passed as the first arg.
 """
@@ -167,6 +168,11 @@ if __name__ == '__main__':
             print(__doc__, file=sys.stderr)
             sys.exit(2)
         tool, args, tooltypes = args[1], args[2:3], args[3:]
+    elif args and args[0] == '--tooltypes':     # a program icon with tooltypes
+        if len(args) < 2:
+            print(__doc__, file=sys.stderr)
+            sys.exit(2)
+        args, tooltypes = args[1:2], args[2:]
     out_path = args[0] if args else DEFAULT_OUTPUT
     out_dir  = os.path.dirname(out_path)
     if out_dir:

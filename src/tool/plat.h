@@ -44,5 +44,7 @@ void  plat_free(void *p);
 void  plat_puts(const char *s);
 u32   plat_random(void);
 int   plat_break(void);           /* Ctrl-C pressed (CLI) */
+void  plat_sleep(u32 seconds);    /* returns early on Ctrl-C */
+int   plat_startup_installed(void);   /* is iSCSIStartup in WBStartup? */
 
 #endif

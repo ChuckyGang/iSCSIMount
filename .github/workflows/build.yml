@@ -52,6 +52,8 @@ jobs:
           path: |
             out/iSCSIMount
             out/iSCSIMount.info
+            out/iSCSIStartup
+            out/iSCSIStartup.info
             out/iscsi.device
           if-no-files-found: error
 
@@ -107,6 +109,8 @@ jobs:
           python3 support/make_lha.py "$ARCHIVE" \
             "iSCSIMount/iSCSIMount:out/iSCSIMount" \
             "iSCSIMount/iSCSIMount.info:out/iSCSIMount.info" \
+            "iSCSIMount/iSCSIStartup:out/iSCSIStartup" \
+            "iSCSIMount/iSCSIStartup.info:out/iSCSIStartup.info" \
             "iSCSIMount/Devs/iscsi.device:out/iscsi.device" \
             "iSCSIMount/README.md:README.md" \
             "iSCSIMount/LICENSE:LICENSE" \

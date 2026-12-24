@@ -4,7 +4,8 @@
  *   iSCSIMount ADD HOST=<host> TARGET=<iqn> [LUN=n] [PORT=n] [USER=u SECRET=s] [AUTO]
  *   iSCSIMount MOUNT=<unit> | UNMOUNT=<unit> | REMOVE=<unit>
  *   iSCSIMount MOUNTALL         mount every unit marked MOUNT=YES (for S:User-Startup,
- *                               after the TCP/IP stack is up)
+ *                               after the TCP/IP stack is up); with WAIT it keeps
+ *                               trying until the NAS answers (Ctrl-C stops)
  *   iSCSIMount LIST             configured units
  *   iSCSIMount INITIATOR=<iqn>  set this Amiga's iSCSI name
  */
@@ -28,9 +29,9 @@ typedef LONG SIPTR;
 #endif
 
 #define TEMPLATE "DISCOVER/K,HOST/K,PORT/K,TARGET/K,LUN/K,USER/K,SECRET/K,ADD/S,AUTO/S," \
-                 "MOUNT/K,UNMOUNT/K,REMOVE/K,MOUNTALL/S,LIST/S,INITIATOR/K"
+                 "MOUNT/K,UNMOUNT/K,REMOVE/K,MOUNTALL/S,LIST/S,INITIATOR/K,WAIT/S"
 enum { A_DISCOVER, A_HOST, A_PORT, A_TARGET, A_LUN, A_USER, A_SECRET, A_ADD, A_AUTO,
-       A_MOUNT, A_UNMOUNT, A_REMOVE, A_MOUNTALL, A_LIST, A_INITIATOR, A_COUNT };
+       A_MOUNT, A_UNMOUNT, A_REMOVE, A_MOUNTALL, A_LIST, A_INITIATOR, A_WAIT, A_COUNT };
 
 static void out(const char *fmt, ...)
 {
@@ -56,6 +57,23 @@ static void progress(void *ud, const char *msg)
 {
 	(void)ud;
 	if (msg[0]) out("%s\n", msg);
+}
+
+static LONG do_mount_wait(void)
+{
+	tool_auto *w = (tool_auto *)plat_alloc(sizeof(*w));
+	char err[200];
+	LONG rc = RETURN_OK;
+	int n;
+	if (!w) return RETURN_FAIL;
+	n = tool_auto_init(w, err, sizeof(err));
+	if (n < 0) { out("%s\n", err); rc = RETURN_ERROR; }
+	while (n > 0 && (n = tool_auto_step(w, progress, NULL)) > 0) {
+		plat_sleep(3);
+		if (plat_break()) { rc = RETURN_WARN; break; }
+	}
+	plat_free(w);
+	return rc;
 }
 
 static int do_discover(SIPTR *a)
@@ -164,7 +182,8 @@ LONG cli_run(void)
 		if (tool_remove_unit(v, msg, sizeof(msg))) { out("%s\n", msg); rc = RETURN_ERROR; }
 		else out(GS(MSG_CLI_REMOVED), v);
 	} else if (a[A_MOUNTALL]) {
-		if (tool_mount_all(progress, NULL)) rc = RETURN_WARN;
+		if (a[A_WAIT]) rc = do_mount_wait();
+		else if (tool_mount_all(progress, NULL)) rc = RETURN_WARN;
 	} else if (a[A_LIST]) {
 		rc = do_list();
 	} else {
