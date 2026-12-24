@@ -6,8 +6,9 @@ Miami, or the emulated bsdsocket.library of an emulator).
 
 ## Download
 
-Newest build (rebuilt on every change):
-https://github.com/ChuckyGang/iSCSIMount/releases/download/proto/iSCSIMount-PROTO.lha
+Newest build (rebuilt on every change): `iSCSIMount-PROTO.lha`, under
+**Releases** on the project page:
+https://github.com/ChuckyGang/iSCSIMount
 
 ## Install
 
