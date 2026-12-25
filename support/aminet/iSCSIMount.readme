@@ -64,6 +64,13 @@ WARNING
  destroys the filesystem.
 
 
+CHANGES
+
+ 0.4  Unmounting a disk could freeze the Amiga.  Found and fixed by
+      Laine Jones.
+ 0.3  First version on Aminet.
+
+
 SOURCE AND BUG REPORTS
 
  https://github.com/ChuckyGang/iSCSIMount

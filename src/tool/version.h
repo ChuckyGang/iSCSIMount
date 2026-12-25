@@ -1,8 +1,8 @@
 #ifndef VERSION_H
 #define VERSION_H
 
-#define ISCSIMOUNT_VERNUM   "0.3"
-#define ISCSIMOUNT_VERDATE  "24.12.2026"      /* dd.mm.yyyy, update with VERNUM */
+#define ISCSIMOUNT_VERNUM   "0.4"
+#define ISCSIMOUNT_VERDATE  "25.12.2026"      /* dd.mm.yyyy, update with VERNUM */
 #define ISCSIMOUNT_VERSION  "V" ISCSIMOUNT_VERNUM
 #define ISCSIMOUNT_VERTITLE "iSCSIMount " ISCSIMOUNT_VERSION
 /* AmigaOS "Version" command string; defined in main.c (kept alive there). */
